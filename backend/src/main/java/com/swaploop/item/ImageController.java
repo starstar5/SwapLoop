@@ -9,6 +9,15 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 @RestController
 @RequestMapping("/api/items/{id}/images")
 record ImageController(ItemImages images) {
+    record ImageOrder(long rowVersion, java.util.List<String> imageIds) {}
+    @PutMapping
+    Api<?> reorder(Principal user,@PathVariable String id,@RequestBody ImageOrder body) {
+        return Api.ok(images.arrange(Long.parseLong(user.getName()),ItemService.id(id),body.rowVersion(),body.imageIds(),null));
+    }
+    @DeleteMapping("/{imageId}")
+    Api<?> delete(Principal user,@PathVariable String id,@PathVariable String imageId,@RequestParam long rowVersion) {
+        return Api.ok(images.arrange(Long.parseLong(user.getName()),ItemService.id(id),rowVersion,null,ItemService.id(imageId)));
+    }
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     Api<ItemService.Item> upload(Principal user, @PathVariable String id, @RequestParam long rowVersion,

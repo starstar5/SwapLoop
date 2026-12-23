@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:api;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.datasource.username=sa", "spring.datasource.password=",
-    "spring.sql.init.mode=always", "spring.sql.init.schema-locations=file:../database/schema.sql",
+    "spring.sql.init.mode=always", "spring.sql.init.schema-locations=file:../database/schema.sql,file:../database/migrations/001_agent_decision.sql,file:../database/migrations/002_social.sql",
     "spring.sql.init.data-locations=file:../database/demo.sql",
     "JWT_SECRET=only-for-local-tests-00000000000000000000"
 })

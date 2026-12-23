@@ -1,0 +1,20 @@
+
+CREATE TABLE IF NOT EXISTS user_profile (
+ user_id BIGINT PRIMARY KEY, bio VARCHAR(300) NOT NULL DEFAULT '',
+ FOREIGN KEY(user_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS handover (
+ order_id BIGINT PRIMARY KEY, version BIGINT NOT NULL, proposer BIGINT NOT NULL,
+ meeting_at DATETIME(3) NOT NULL, place VARCHAR(200) NOT NULL,
+ FOREIGN KEY(order_id) REFERENCES exchange_order(id), FOREIGN KEY(proposer) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS handover_reply (
+ order_id BIGINT NOT NULL, user_id BIGINT NOT NULL, PRIMARY KEY(order_id,user_id),
+ FOREIGN KEY(order_id) REFERENCES handover(order_id), FOREIGN KEY(user_id) REFERENCES sys_user(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS notification (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, log_id BIGINT,
+ message VARCHAR(255) NOT NULL, read_at DATETIME(3), created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ UNIQUE(user_id,log_id), FOREIGN KEY(user_id) REFERENCES sys_user(id),
+ INDEX inbox(user_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

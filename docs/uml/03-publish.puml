@@ -49,20 +49,20 @@ else 提交后异步执行
   A -> X : snapshot()
   X -> D : 在架快照、心愿、已用组合
   X --> A : Pool
-  A -> M : best(offers, used)
+  A -> M : inspect(offers, used, true)
   M -> P : wants / RANK / key
-  M --> A : 选中环或空结果
+  M --> A : Search（候选环计数、选择依据、耗时）
   alt 有可用环
-   A -> X : create(pool, cycle, event, start)
+   A -> X : create(pool, search, event, start)
    X -> D : 按 ID 锁行，复核版本与心愿
    alt 全部通过
-    X -> D : 方案、锁定、成员快照、日志一起提交
+    X -> D : 方案、锁定、成员、日志和决策快照一起提交
    else 冲突
     X -> D : 整体回滚，重新读取
    end
   else 无可用环
    A -> X : 有触发物品时调用 waiting()
-   X -> D : 快照仍有效才记录等待原因
+   X -> D : 物品未变化才保存 WAIT 日志和决策快照
   end
  end
 end

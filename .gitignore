@@ -7,4 +7,5 @@
 *.iml
 uploads/
 mysql_data/
+database/backups/
 docker-compose.override.yml

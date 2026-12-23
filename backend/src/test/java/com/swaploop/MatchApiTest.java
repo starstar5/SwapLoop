@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
     "spring.datasource.url=${MATCH_TEST_URL:jdbc:h2:mem:matches;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1}",
     "spring.datasource.username=${MATCH_TEST_USER:sa}", "spring.datasource.password=${MATCH_TEST_PASSWORD:}",
-    "spring.sql.init.mode=always", "spring.sql.init.schema-locations=file:../database/schema.sql",
+    "spring.sql.init.mode=always", "spring.sql.init.schema-locations=file:../database/schema.sql,file:../database/migrations/001_agent_decision.sql,file:../database/migrations/002_social.sql",
     "spring.sql.init.data-locations=file:../database/demo.sql", "swaploop.scan-ms=3600000",
     "JWT_SECRET=only-for-local-tests-00000000000000000000"
 })
@@ -76,6 +76,37 @@ class MatchApiTest {
         }
     }
 
+    @Test @Order(9)
+    void socialFeaturesRespectMembershipAndVersions() throws Exception {
+        String zhang=login("zhang01"),li=login("li02"),chen=login("chen04");
+        call(patch("/api/profile"),zhang,"{\"nickname\":\"新昵称\",\"bio\":\"校园交换\"}",200);
+        assertThat(call(get("/api/profile"),zhang,null,200).at("/data/bio").asText()).isEqualTo("校园交换");
+        long order=number("SELECT id FROM exchange_order WHERE status='PENDING_HANDOVER' LIMIT 1");
+        String url="/api/orders/"+order+"/handover";
+        call(get(url),login("wang03"),null,403);
+        String body=json.writeValueAsString(Map.of("version",0,"place","图书馆门口","meetingAt",java.time.Instant.now().plusSeconds(7200).toString()));
+        call(put(url),zhang,body,200);
+        call(put(url),li,body,409);
+        call(post(url+"/accept"),li,"{\"version\":1}",200);
+        call(post(url+"/accept"),li,"{\"version\":1}",200);
+        assertThat(call(post(url+"/accept"),chen,"{\"version\":1}",200).at("/data/acceptedCount").asInt()).isEqualTo(3);
+        var inbox=call(get("/api/notifications"),zhang,null,200);
+        String message=inbox.at("/data/records/0/id").asText();
+        call(post("/api/notifications/"+message+"/read"),li,null,404);
+        call(post("/api/notifications/"+message+"/read"),zhang,null,200);
+        call(post("/api/notifications/"+message+"/read"),zhang,null,200);
+        var item=call(get("/api/items/110"),zhang,null,200).get("data");
+        var urls=item.get("imageUrls");
+        var ids=new java.util.ArrayList<String>();
+        for(var image:urls)ids.add(image.asText().substring(image.asText().lastIndexOf('/')+1));
+        java.util.Collections.reverse(ids);
+        long v=item.get("rowVersion").asLong();
+        var sorted=call(put("/api/items/110/images"),zhang,json.writeValueAsString(Map.of("rowVersion",v,"imageIds",ids)),200);
+        assertThat(sorted.at("/data/imageUrls/0").asText()).endsWith("/"+ids.get(0));
+        call(delete("/api/items/110/images/"+ids.get(0)+"?rowVersion="+(v+1)),zhang,null,200);
+        call(get("/api/items/110/images/"+ids.get(0)),zhang,null,404);
+    }
+
     @Test @Order(1)
     void rejectionReplacementAndOrder() throws Exception {
         String zhang = login("zhang01"), li = login("li02"), wang = login("wang03"), chen = login("chen04");
@@ -85,6 +116,13 @@ class MatchApiTest {
         call(get("/api/agent/logs?itemId=11"), chen, null, 403);
         var logs = call(get("/api/agent/logs?planId=101&itemId=11&ruleCode=R03"), li, null, 200);
         assertThat(logs.at("/data/records/0/planId").textValue()).isEqualTo("101");
+        assertThat(logs.at("/data/records/0/decision").isNull()).isTrue();
+        call(get("/api/agent/stats"), null, null, 401);
+        var seed = call(get("/api/agent/stats"), zhang, null, 200).get("data");
+        assertThat(seed.get("decisionCount").asInt()).isOne();
+        assertThat(seed.get("averageSearchMs").isNull()).isTrue();
+        assertThat(seed.get("rematchPct").isNull()).isTrue();
+        assertThat(seed.get("orderCompletionPct").isNull()).isTrue();
         call(post(path + "/reject"), chen, null, 403);
         call(get("/api/matches?status=INVALID"), chen, null, 400);
         assertThat(call(get("/api/matches"), chen, null, 200).at("/data/total").asInt()).isZero();
@@ -108,6 +146,24 @@ class MatchApiTest {
         var next = call(get("/api/matches?status=PENDING&size=1"), chen, null, 200).at("/data/records/0");
         assertThat(next.get("acceptedCount").asInt()).isZero();
         long id = Long.parseLong(next.get("id").textValue());
+        var snapshot = call(get("/api/agent/logs?ruleCode=R03&planId=" + id), chen, null, 200)
+                .at("/data/records/0/decision");
+        assertThat(snapshot.get("poolSize").asInt()).isEqualTo(4);
+        assertThat(snapshot.get("tripleCount").asInt()).isOne();
+        assertThat(snapshot.get("excludedCycles").asInt()).isOne();
+        assertThat(snapshot.get("maxGapPct").asDouble()).isEqualTo(7.41);
+        assertThat(snapshot.has("logId")).isFalse();
+        call(get("/api/agent/logs?planId=" + id), wang, null, 403);
+        var stats = call(get("/api/agent/stats"), chen, null, 200).get("data");
+        assertThat(stats.get("totalItems").asInt()).isEqualTo(4);
+        assertThat(stats.get("matchedItems").asInt()).isEqualTo(4);
+        assertThat(stats.get("triplePlans").asInt()).isEqualTo(2);
+        assertThat(stats.get("rematchPct").asDouble()).isEqualTo(100);
+        assertThat(stats.get("orderCount").asInt()).isZero();
+        assertThat(stats.get("daily").size()).isEqualTo(7);
+        assertThat(stats.get("timedSearchCount").asInt()).isEqualTo(2);
+        assertThat(stats.at("/waitReasons/0/code").asText()).isEqualTo("NO_CATEGORY");
+        assertThat(stats.get("decisionCount").asInt()).isEqualTo(3);
         var both = call(get("/api/matches?size=2"), zhang, null, 200).at("/data/records");
         assertThat(both.size()).isEqualTo(2);
         assertThat(both.at("/0/transfers/2/itemId").textValue()).isEqualTo("14");
@@ -131,6 +187,43 @@ class MatchApiTest {
                 .at("/data/total").asInt()).isZero();
         assertThat(call(get("/api/agent/logs?itemId=14&ruleCode=R05"), chen, null, 200)
                 .at("/data/total").asInt()).isOne();
+    }
+
+    @Test @Order(8)
+    void recommendationsArePrivateReadOnlyAndFeasible() throws Exception {
+        String owner = login("zhang01"), other = login("li02");
+        db.update("""
+                INSERT INTO item(id,owner_id,title,category_id,value_cents) VALUES
+                (120,1,'键盘',1,1000000),(121,2,'耳机',2,1150000)
+                """);
+        db.update("INSERT INTO wishlist(item_id,category_id) VALUES (120,2),(121,1)");
+        agent.match(new MatchEvent(120L, "PUBLISHED"));
+        String endpoint = "/api/agent/recommendations?itemId=";
+        call(get(endpoint + "120"), null, null, 401);
+        call(get(endpoint + "120"), other, null, 403);
+        call(get(endpoint + "11"), owner, null, 409);
+        call(get(endpoint + "99999"), owner, null, 404);
+        call(get(endpoint + "0"), owner, null, 400);
+        var result = call(get(endpoint + "120"), owner, null, 200).get("data");
+        assertThat(result.at("/suggestions/0/candidateItemId").asText()).isEqualTo("121");
+        assertThat(result.at("/suggestions/0/type").asText()).isEqualTo("ADJUST_VALUE");
+        assertThat(result.at("/suggestions/0/suggestedValueCents").asInt()).isEqualTo(1035000);
+        assertThat(number("SELECT row_version FROM item WHERE id=120")).isOne();
+        assertThat(number("SELECT value_cents FROM item WHERE id=120")).isEqualTo(1000000);
+        var wait = call(get("/api/agent/logs?itemId=120&ruleCode=R05"),owner,null,200)
+                .at("/data/records/0/decision");
+        assertThat(wait.get("reasonCode").asText()).isEqualTo("PRICE_GAP");
+        assertThat(wait.get("maxGapPct").isNull()).isTrue();
+        call(patch("/api/items/120"),owner,"{\"rowVersion\":1,\"valueCents\":1035000}",200);
+        await().atMost(Duration.ofSeconds(8)).until(() ->
+                number("SELECT COUNT(*) FROM match_plan WHERE combination_key='120:2,121:1'") == 1);
+        var decision = call(get("/api/agent/logs?itemId=120&ruleCode=R02"),owner,null,200)
+                .at("/data/records/0/decision");
+        assertThat(decision.get("pairCount").asInt()).isPositive();
+        assertThat(decision.get("tripleCount").isNull()).isTrue();
+        assertThat(decision.get("maxGapPct").asDouble()).isEqualTo(10);
+        assertThat(call(get("/api/agent/logs?itemId=120&ruleCode=R05"),owner,null,200)
+                .at("/data/records/0/decision")).isEqualTo(wait);
     }
 
     @Test @Order(2)
@@ -168,7 +261,9 @@ class MatchApiTest {
         var event = new MatchEvent(null,"RESCAN");
         java.util.function.Consumer<Offer> attempt = partner -> {
             try {
-                exchange.create(pool, List.of(offers.get(0),partner), event, System.nanoTime());
+                var subset = List.of(offers.get(0),partner);
+                var search = new CycleMatcher().inspect(subset, pool.used(), true);
+                exchange.create(pool, search, event, System.nanoTime());
             } catch (ExchangeService.StaleCandidate expected) {
                 // Another transaction claimed the shared item.
             }

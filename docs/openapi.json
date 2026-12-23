@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "易物圈 SwapLoop",
-    "version": "1.1.0",
+    "version": "1.3.0",
     "description": "以 Bearer JWT 鉴权。所有路径包含 /api。分页默认按 ID 倒序。"
   },
   "servers": [
@@ -674,6 +674,81 @@
             }
           }
         }
+      },
+      "put": {
+        "operationId": "I08",
+        "summary": "I08",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageOrder"
+              }
+            }
+          }
+        }
       }
     },
     "/api/items/{id}/images/{imageId}": {
@@ -745,6 +820,89 @@
             "$ref": "#/components/responses/E500"
           }
         }
+      },
+      "delete": {
+        "operationId": "I09",
+        "summary": "I09",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          },
+          {
+            "name": "rowVersion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
       }
     },
     "/api/matches": {
@@ -1364,6 +1522,608 @@
           }
         }
       }
+    },
+    "/api/agent/recommendations": {
+      "get": {
+        "operationId": "L02",
+        "tags": [
+          "智能体"
+        ],
+        "summary": "分析本人的在架物品，返回至多三条单项调整建议",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Advice"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        }
+      }
+    },
+    "/api/agent/stats": {
+      "get": {
+        "operationId": "L03",
+        "tags": [
+          "智能体"
+        ],
+        "summary": "查询全站累计匹配统计和近七天 UTC 趋势",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AgentStats"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        }
+      }
+    },
+    "/api/profile": {
+      "get": {
+        "operationId": "P01",
+        "summary": "P01",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": []
+      },
+      "patch": {
+        "operationId": "P02",
+        "summary": "P02",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/handover": {
+      "get": {
+        "operationId": "H01",
+        "summary": "H01",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "H02",
+        "summary": "H02",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/handover/accept": {
+      "post": {
+        "operationId": "H03",
+        "summary": "H03",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverAccept"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "operationId": "N01",
+        "summary": "N01",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "operationId": "N02",
+        "summary": "N02",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "description": "字段与边界详见接口设计第 9 节"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "500": {
+            "$ref": "#/components/responses/E500"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "in": "path"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1916,6 +2676,97 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "decision": {
+            "type": "object",
+            "properties": {
+              "focusItemId": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,18}$"
+              },
+              "poolSize": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "sameOwner": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "wrongCategory": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "overBudget": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "eligible": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "pairCount": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "tripleCount": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "nullable": true,
+                "description": "双人优先时跳过三人搜索，返回 null"
+              },
+              "excludedCycles": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "maxGapPct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "nullable": true
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "NO_CATEGORY",
+                  "PRICE_GAP",
+                  "NO_CYCLE",
+                  "ONLY_CYCLE",
+                  "MIN_GAP",
+                  "EARLIEST",
+                  "ITEM_IDS",
+                  "DIRECTION"
+                ]
+              },
+              "searchMicros": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "focusItemId",
+              "poolSize",
+              "sameOwner",
+              "wrongCategory",
+              "overBudget",
+              "eligible",
+              "pairCount",
+              "tripleCount",
+              "excludedCycles",
+              "maxGapPct",
+              "reasonCode",
+              "searchMicros"
+            ],
+            "additionalProperties": false,
+            "nullable": true
           }
         },
         "required": [
@@ -1927,7 +2778,8 @@
           "action",
           "reason",
           "durationMs",
-          "createdAt"
+          "createdAt",
+          "decision"
         ],
         "additionalProperties": false
       },
@@ -2081,6 +2933,380 @@
           "total",
           "page",
           "size"
+        ],
+        "additionalProperties": false
+      },
+      "Advice": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "NO_CATEGORY",
+              "PRICE_GAP",
+              "NO_CYCLE",
+              "READY"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "sameOwner": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "wrongCategory": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "overBudget": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "eligible": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "sameOwner",
+              "wrongCategory",
+              "overBudget",
+              "eligible"
+            ],
+            "additionalProperties": false
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Suggestion"
+            },
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "itemId",
+          "reasonCode",
+          "reason",
+          "filters",
+          "suggestions"
+        ],
+        "additionalProperties": false
+      },
+      "Suggestion": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "ADD_CATEGORY",
+              "ADJUST_VALUE"
+            ]
+          },
+          "candidateItemId": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "categoryId": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "memberCount": {
+            "type": "integer",
+            "enum": [
+              2,
+              3
+            ]
+          },
+          "suggestedValueCents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 100000000
+          },
+          "changeCents": {
+            "type": "integer"
+          },
+          "maxGapPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "candidateItemId",
+          "categoryId",
+          "memberCount",
+          "suggestedValueCents",
+          "changeCents",
+          "maxGapPct",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "AgentStats": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decisionCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "timedSearchCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "averageSearchMs": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true
+          },
+          "totalItems": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "matchedItems": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "coveragePct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "nullable": true
+          },
+          "pairPlans": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "triplePlans": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "rejectedPlans": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "rematchedPlans": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "rematchPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "nullable": true
+          },
+          "orderCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "completedOrders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "orderCompletionPct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "nullable": true
+          },
+          "waitReasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "NO_CATEGORY",
+                    "PRICE_GAP",
+                    "NO_CYCLE",
+                    "UNKNOWN"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "code",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "decisions": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "pairPlans": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "triplePlans": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "completedOrders": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "date",
+                "decisions",
+                "pairPlans",
+                "triplePlans",
+                "completedOrders"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 7,
+            "maxItems": 7
+          }
+        },
+        "required": [
+          "asOf",
+          "decisionCount",
+          "timedSearchCount",
+          "averageSearchMs",
+          "totalItems",
+          "matchedItems",
+          "coveragePct",
+          "pairPlans",
+          "triplePlans",
+          "rejectedPlans",
+          "rematchedPlans",
+          "rematchPct",
+          "orderCount",
+          "completedOrders",
+          "orderCompletionPct",
+          "waitReasons",
+          "daily"
+        ],
+        "additionalProperties": false
+      },
+      "ProfileUpdate": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "nickname",
+          "bio"
+        ],
+        "additionalProperties": false
+      },
+      "HandoverUpdate": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "meetingAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "place": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "version",
+          "meetingAt",
+          "place"
+        ],
+        "additionalProperties": false
+      },
+      "HandoverAccept": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "ImageOrder": {
+        "type": "object",
+        "properties": {
+          "rowVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "imageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            },
+            "uniqueItems": true,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "rowVersion",
+          "imageIds"
         ],
         "additionalProperties": false
       }

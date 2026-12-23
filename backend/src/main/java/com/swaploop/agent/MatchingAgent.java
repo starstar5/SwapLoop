@@ -43,17 +43,17 @@ public class MatchingAgent {
 
     // Serialize scans within one JVM. Row locks and unique keys also protect multiple instances.
     public synchronized void match(MatchEvent event) {
-        long start = System.nanoTime();
         int conflicts = 0;
         while (conflicts < 3) {
+            long start = System.nanoTime();
             var pool = exchange.snapshot();
-            var best = matcher.best(pool.offers(), pool.used());
-            if (best.isEmpty()) {
-                if (event.itemId() != null) exchange.waiting(pool, event, start);
+            var result = matcher.inspect(pool.offers(), pool.used(), true);
+            if (result.winner() == null) {
+                if (event.itemId() != null) exchange.waiting(pool, result, event, start);
                 return;
             }
             try {
-                exchange.create(pool, best.get(), event, start);
+                exchange.create(pool, result, event, start);
                 conflicts = 0;
             } catch (ExchangeService.StaleCandidate | DuplicateKeyException | TransientDataAccessException changed) {
                 conflicts++;

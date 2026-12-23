@@ -22,7 +22,7 @@
 
 ## 2　匹配算法与事务边界
 
-CycleMatcher 按心愿方向找环，MatchPolicy 决定排序。交接清单使用相反的实物方向。
+CycleMatcher 按心愿方向找环，MatchPolicy 决定排序。交接清单使用相反的实物方向。F11 用 DecisionMapper 保存当时的依据，F12 的 RecommendationEngine 复用同一规则，F13 的 AnalyticsMapper 仅返回聚合数据。
 
 ![匹配算法与事务边界](02-matching.svg)
 

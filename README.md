@@ -4,9 +4,20 @@
 
 [后端审查与回归](docs/后端审查与回归.md) · [OpenAPI 导入文件](docs/openapi.json) · [UML 类图和时序图](docs/uml/README.md)
 
-已实现账号 A01–A03、类别与物品 I01–I05、图片上传与读取 I06–I07、自动匹配与方案 M01–M04、订单与收货 O01–O03、决策日志 L01 和 [F10 离线评估](docs/匹配效果评估.md)。Docker Compose 包含后端与 MySQL。前端容器尚未接入。
+已实现账号 A01–A03、类别与物品 I01–I05、图片上传与读取 I06–I07、自动匹配与方案 M01–M04、订单与收货 O01–O03、决策解释与统计 L01–L03 和 [F10 离线评估](docs/匹配效果评估.md)。Docker Compose 包含后端与 MySQL。前端容器尚未接入。
 
 ## Docker 启动
+
+**已有 F01–F10 数据卷的环境请先升级。** 新建环境直接执行下方启动步骤。已有库不会自动重放初始化脚本，先确保原来的 db 容器在运行。若已停止，可先执行 `docker compose up -d db` 并等待 MySQL 接受连接。此时缺少新表会导致健康检查暂时失败。
+
+```powershell
+./database/upgrade.ps1
+docker compose up -d --build --wait
+```
+
+脚本在 database/backups 下创建独立 SQL 备份，再执行 [001_agent_decision.sql](database/migrations/001_agent_decision.sql)，只新增决策快照表，不修改历史记录。确认脚本打印 snapshots 和 logs 的数量后再启动新版服务。备份目录已被 Git 忽略，备份中含用户数据和密码散列，请限制访问。已有图片保存在 uploads 卷中，SQL 备份不含图片。
+
+### 新建环境
 
 在仓库根目录使用 Docker Desktop 和 PowerShell 7。第一次部署到新环境时生成独立密码和签名密钥。已有 .env 会保留，若使用 .env.example 自行配置，请填完三个空值，JWT_SECRET 至少 32 字节。
 
@@ -61,6 +72,15 @@ $updated.imageUrls
 
 在仓库根目录用 PowerShell 7 运行 `./backend/evaluate.ps1`。脚本构建独立评估镜像并运行规则测试，再在断网容器中比较两种模式，结果写入 [匹配效果评估](docs/匹配效果评估.md)。输入是固定种子的模拟发布记录，不读写业务库。覆盖率表示进入方案的去重物品比例，计时范围为内存匹配过程。
 
+## F11–F13 智能体联调
+
+三个 GET 接口均需 Bearer 令牌，见[接口设计](docs/接口设计.md)第 6 节。原方案 101 是手工演示数据，没有实际搜索快照，使用新发布的物品验证解释。
+
+1. 让两位不同用户分别发布 90000 分的键盘和 103500 分的耳机，心愿互选。使用没有其他相近物品的环境，等待日志出现 WAIT。
+2. 键盘物主请求 `/api/agent/recommendations?itemId={键盘编号}`。在这组样本中，建议估值为 93150 分。建议不会写库，只在符合实际价值时由用户主动编辑。
+3. 采纳后通过 `/api/agent/logs?planId={新方案编号}&ruleCode=R02` 检查 decision。pairCount 为 1，tripleCount 为 null，maxGapPct 为 10。可通过旧 WAIT 记录对比调整前后的依据。
+4. 用 `/api/agent/stats` 读取图表数据。关注 coveragePct 和 orderCompletionPct 的不同含义。没有已建订单时，后者返回 null。
+
 ## 本机联调
 
 1. 准备 MySQL 8.4 空库 swaploop 和仅有该库业务读写权限的 swaploop 用户。用有建表权限的账号在仓库根目录运行 `mysql --default-character-set=utf8mb4 -u root -p swaploop`，在客户端执行以下语句。
@@ -69,6 +89,7 @@ $updated.imageUrls
 SET time_zone = '+00:00';
 SOURCE database/schema.sql
 SOURCE database/demo.sql
+SOURCE database/migrations/001_agent_decision.sql
 ```
 
 脚本仅供空库首次执行。重复演示时可另建空库并设置 MYSQL_DATABASE。不要在已有业务库重放种子。演示账号 zhang01、li02、wang03、chen04 共用本地演示密码 `SwapDemo2026!`，仅限隔离开发环境。物品 11–13 已锁定在方案 101，初始大厅为空。小张登录后可用 `GET /api/items?scope=mine` 查看键盘。小陈可首先发布估值 10800 分、类别 3、心愿类别 1 的球拍。
@@ -102,4 +123,8 @@ $env:JWT_SECRET = [Convert]::ToBase64String($key)
 
 F09 的 HTTP 回归验证了超出 5 MiB 返回 413、伪造图片返回 415、非物主上传返回 403、旧版本上传返回 409。通过大厅查询封面地址，重建两项服务后下载图片，字节与原文件一致。
 
-JDK 17、Maven 3.9.15 下执行 `mvn -o -B -ntp test`，21 项通过。其中 7 项在 Docker MySQL 8.4.13 上复测通过。完整结果见[审查与回归记录](docs/后端审查与回归.md)。测试报告由 Maven 写入 backend/target/surefire-reports。
+JDK 17、Maven 3.9.15 下执行 `mvn -o -B -ntp test`，26 项通过。其中 9 项在 Docker MySQL 8.4.13 上复测通过。完整结果见[审查与回归记录](docs/后端审查与回归.md)。测试报告由 Maven 写入 backend/target/surefire-reports。
+
+## F14–F17 升级与联调
+
+新增资料、线下安排和通知表，已有库先备份，再执行 database/migrations/002_social.sql，新环境由 Compose 自动初始化。扩展接口见接口设计第 9 节。消息采用前端定时请求补齐及拉取，不需要额外消息服务。资料首版提供昵称和简介，未提供头像上传。线下安排确认不作为旧订单收货的强制门槛。
