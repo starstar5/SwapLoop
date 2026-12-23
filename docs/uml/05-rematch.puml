@@ -1,0 +1,62 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title M04 / R08  ·  拒绝、超时与替补
+autonumber "<b>00</b>"
+
+actor 成员 as U
+participant MatchController as C
+participant MatchingAgent as A
+participant ExchangeService as S
+database MySQL as D
+alt 用户拒绝
+ U -> C : POST /api/matches/{id}/reject
+ C -> S : reply(uid, id, false)
+else 定时任务
+ A -> S : due()，逐条 expire(id)
+end
+group 每个方案独立事务
+ S -> D : 锁定方案行，检查状态
+ alt 已有终态或定时复核未到期
+  S -> S : 不再释放
+ else 有效拒绝或到期
+  S -> D : 拒绝仅写本人决定，超时保留既有回复
+  S -> D : 复核物品锁，变更为 REJECTED 或 EXPIRED
+  S -> D : 清空整组锁，行版本递增，记录 R07 或 R08
+  S -> S : 发布 MatchEvent
+ end
+ S -> D : 提交，异常则整体回滚
+end
+opt 确实释放
+ S ->> A : 提交后触发重配
+ A -> S : snapshot()，排除旧组合键
+ alt 有替补
+  A -> S : create(...)
+  S -> D : 新编号、新成员、全部 WAITING
+ else 无替补
+  A -> A : 保持在架，等待后续事件
+ end
+end
+note over A,D : 方案 101 拒绝后，11、12、14 可成组，13 回到在架。
+@enduml

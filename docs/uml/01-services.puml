@@ -1,0 +1,99 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title SwapLoop  ·  后端服务与数据访问
+hide empty members
+
+package "账号与身份" {
+ class AuthController
+ class UserService {
+   register()
+   login()
+   me()
+ }
+ interface UserMapper
+ class SecurityConfig {
+   filters()
+   decoder()
+ }
+ AuthController --> UserService
+ UserService --> UserMapper
+ SecurityConfig ..> AuthController : 认证
+}
+package "物品与图片" {
+ class ItemController
+ class ImageController
+ class ItemImages {
+   upload()
+   read()
+ }
+ class ItemService {
+   create()
+   edit()
+   page()
+   detail()
+ }
+ interface ItemMapper
+ ItemController --> ItemService
+ ImageController --> ItemImages
+ ItemImages --> ItemService : 可见性
+ ItemImages --> ItemMapper
+ ItemService --> ItemMapper
+}
+package "方案与日志" {
+ class MatchController
+ class MatchQueries
+ class ExchangeService #DFF5EE
+ interface ViewMapper
+ interface ExchangeMapper
+ class DecisionLogController
+ class DecisionLogs
+ interface LogMapper
+ MatchController --> ExchangeService : 回复
+ MatchController --> MatchQueries : 查询
+ ExchangeService --> MatchQueries
+ MatchQueries --> ViewMapper
+ ExchangeService --> ExchangeMapper
+ DecisionLogController --> DecisionLogs
+ DecisionLogs --> LogMapper
+}
+package "订单" {
+ class OrderController
+ class OrderService {
+   list()
+   detail()
+   receive()
+ }
+ interface OrderMapper
+ OrderController --> OrderService
+ OrderService --> OrderMapper
+}
+class MatchEvent <<record>> #FFF5DB
+class MatchingAgent #DFF5EE
+ItemService ..> MatchEvent : 在架变更
+ExchangeService ..> MatchEvent : 释放
+MatchEvent ..> MatchingAgent : 提交后
+MatchingAgent --> ExchangeService : 复核并成组
+
+@enduml

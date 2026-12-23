@@ -1,0 +1,90 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title SwapLoop  ·  匹配规则与事务边界
+hide empty members
+
+class MatchEvent <<record>> {
+  itemId : Long
+  type : String
+}
+class MatchingAgent #DFF5EE {
+  afterCommit(event)
+  scan()
+  match(event)
+}
+class CycleMatcher {
+  best(available, usedKeys, allowThree)
+  - search(all, used, path, length, best)
+}
+class MatchPolicy {
+  {static} wants(from, to)
+  {static} key(cycle)
+  {static} RANK
+}
+class Offer <<record>> {
+  id, owner, category : long
+  cents, contentVersion : int
+  wishes : Set<Long>
+  listedAt : Instant
+}
+class "ExchangeService.Pool" as Pool <<record>> {
+  stock : Map
+  offers : List
+  used : Set
+}
+class ExchangeService #DFF5EE {
+  snapshot()
+  create(pool, cycle, event, start)
+  waiting(pool, event, start)
+  expire(id)
+  reply(uid, id, accept)
+  - release(plan, members, timeout, start)
+}
+interface ExchangeMapper {
+  lockItem(id)
+  lockPlan(id)
+  reserve(plan, item)
+  decide(plan, uid, decision, deadline)
+  order(plan)
+  release(plan)
+  log(...)
+}
+MatchEvent ..> MatchingAgent : 事务提交后
+MatchingAgent --> CycleMatcher : 选择候选
+MatchingAgent --> ExchangeService : 调用独立事务
+CycleMatcher ..> MatchPolicy : 筛选与排序
+CycleMatcher ..> Offer
+ExchangeService ..> Pool : 读取快照
+Pool "1" o-- "*" Offer
+ExchangeService --> ExchangeMapper
+note bottom of MatchPolicy
+  组合键按物品 ID 和内容版本生成。
+  先双人，后尝试三人环。
+end note
+note bottom of ExchangeMapper
+  行版本用于并发校验。
+  等待用户回复期间不持有行锁。
+end note
+@enduml

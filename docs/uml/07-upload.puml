@@ -1,0 +1,60 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title I06 / I07  ·  图片写入、回滚与读取
+autonumber "<b>00</b>"
+
+actor 物主 as U
+participant ImageController as C
+participant ItemImages as I
+participant ItemService as S
+database MySQL as D
+collections "uploads 卷" as V
+U -> C : multipart 文件和 rowVersion
+C -> I : upload(uid, id, version, file)
+I -> S : load(uid, id, true)
+I -> I : 检查状态、版本、张数、格式和像素
+I -> D : 条件递增 row_version
+alt 版本冲突
+ I --> C : 409，不创建文件
+else 更新成功
+ I -> V : 创建随机文件并登记回滚清理
+ I -> V : 写入图片
+ I -> D : 保存相对路径和顺序
+ alt 写入或提交失败
+  I -> D : 回滚
+  I -> V : 删除本次文件
+ else 提交成功
+  I --> C : 最新 Item
+  C --> U : 201，返回有序 imageUrls
+ end
+end
+U -> C : GET 图片地址，携带令牌
+C -> I : read(uid, id, imageId)
+I -> S : load(uid, id, false)
+I -> D : 按物品和图片编号查路径
+I -> V : 读取文件
+C <-- I : 图片字节及实际类型
+C --> U : 200，Cache-Control 为 no-store
+@enduml
