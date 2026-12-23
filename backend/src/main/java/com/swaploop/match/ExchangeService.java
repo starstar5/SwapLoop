@@ -14,14 +14,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ExchangeService {
     private final ExchangeMapper db;
+    private final DecisionMapper decisions;
     private final MatchQueries queries;
     private final ApplicationEventPublisher events;
     private final int ttl;
 
-    ExchangeService(ExchangeMapper db, MatchQueries queries, ApplicationEventPublisher events,
+    ExchangeService(ExchangeMapper db, DecisionMapper decisions, MatchQueries queries, ApplicationEventPublisher events,
                     @Value("${swaploop.plan-ttl-seconds:86400}") int ttl) {
         if (ttl < 1) throw new IllegalArgumentException("方案有效期必须为正数");
         this.db = db;
+        this.decisions = decisions;
         this.queries = queries;
         this.events = events;
         this.ttl = ttl;
@@ -47,7 +49,8 @@ public class ExchangeService {
     }
 
     @Transactional
-    public void create(Pool pool, List<Offer> cycle, MatchEvent event, long start) {
+    public void create(Pool pool, CycleMatcher.Search search, MatchEvent event, long start) {
+        var cycle = search.winner();
         check(cycle.size() == 2 || cycle.size() == 3);
         check(cycle.stream().map(Offer::owner).distinct().count() == cycle.size());
         for (int i = 0; i < cycle.size(); i++) {
@@ -74,30 +77,27 @@ public class ExchangeService {
         boolean pair = cycle.size() == 2;
         boolean triggered = cycle.stream().anyMatch(o -> Objects.equals(o.id(), event.itemId()));
         String type = triggered || event.itemId() == null ? event.type() : "RESCAN";
-        db.log(triggered ? event.itemId() : null, plan, type, "R04", "SELECT",
-                "同人数按最大个人价差率、最早上架时间和物品编号依次排序", elapsed(start));
+        var focus = cycle.stream().filter(o -> Objects.equals(o.id(), event.itemId())).findFirst().orElse(sorted.get(0));
+        String explanation = DecisionSnapshot.explain(search);
+        db.log(triggered ? event.itemId() : null, plan, type, "R04", "SELECT", explanation, elapsed(start));
         db.log(triggered ? event.itemId() : null, plan, type,
                 pair ? "R02" : "R03", "CREATE_PLAN",
-                pair ? "双方心愿和估值符合要求，优先双人交换" : "无可用双人组合，三人心愿和估值均符合要求", elapsed(start));
+                explanation, elapsed(start));
+        decisions.save(DecisionSnapshot.from(db.newId(), focus, pool.offers(), search));
     }
 
     @Transactional
-    public void waiting(Pool pool, MatchEvent event, long start) {
+    public void waiting(Pool pool, CycleMatcher.Search search, MatchEvent event, long start) {
         Stock item = db.lockItem(event.itemId());
         if (item == null || !item.equals(pool.stock().get(event.itemId()))) return;
         Offer source = pool.offers().stream().filter(o -> o.id() == item.id()).findFirst().orElseThrow();
-        String reason;
-        if (pool.offers().stream().noneMatch(o -> o.owner() != source.owner() && source.wishes().contains(o.category()))) {
-            reason = "暂无其他物主在架的心愿类别物品";
-        } else if (pool.offers().stream().noneMatch(o -> MatchPolicy.wants(source, o))) {
-            reason = "心愿类别中其他物主的在架物品均超出 10% 价差";
-        } else {
-            reason = "排除已用组合后，未找到满足全部心愿及价差要求的双人或三人环";
-        }
-        if (pool.offers().stream().noneMatch(o -> MatchPolicy.wants(source, o))) {
+        var counts = CandidateFilter.count(source, pool.offers());
+        String reason = counts.message();
+        if (counts.eligible() == 0) {
             db.log(item.id(), null, event.type(), "R01", "SKIP", reason, elapsed(start));
         }
         db.log(item.id(), null, event.type(), "R05", "WAIT", reason + "，物品继续在架", elapsed(start));
+        decisions.save(DecisionSnapshot.from(db.newId(), source, pool.offers(), search));
     }
 
     private static void check(boolean ok) {

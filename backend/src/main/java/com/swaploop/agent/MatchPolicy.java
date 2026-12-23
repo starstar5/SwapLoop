@@ -39,6 +39,21 @@ public final class MatchPolicy {
         return cycle.stream().map(Offer::listedAt).min(Comparator.naturalOrder()).orElseThrow();
     }
 
+    public static java.math.BigDecimal gapPercent(List<Offer> cycle) {
+        var gap = worst(cycle);
+        return java.math.BigDecimal.valueOf(gap.diff * 100)
+                .divide(java.math.BigDecimal.valueOf(gap.max), 2, java.math.RoundingMode.HALF_UP);
+    }
+
+    static String selectionRule(List<Offer> first, List<Offer> second) {
+        if (first == null) return null;
+        if (second == null) return "ONLY_CYCLE";
+        if (worst(first).compareTo(worst(second)) != 0) return "MIN_GAP";
+        if (!earliest(first).equals(earliest(second))) return "EARLIEST";
+        if (!Arrays.equals(ids(first), ids(second))) return "ITEM_IDS";
+        return "DIRECTION";
+    }
+
     private static long[] ids(List<Offer> cycle) {
         return cycle.stream().mapToLong(Offer::id).sorted().toArray();
     }

@@ -20,10 +20,14 @@ public class ItemImages {
     private final ItemMapper db;
     private final ItemService items;
     private final Path root;
+    private final org.springframework.jdbc.core.JdbcTemplate sql;
+    private final org.mybatis.spring.SqlSessionTemplate session;
 
-    ItemImages(ItemMapper db, ItemService items, @Value("${swaploop.upload-dir:uploads}") String directory) {
+    ItemImages(ItemMapper db, ItemService items, org.springframework.jdbc.core.JdbcTemplate sql, org.mybatis.spring.SqlSessionTemplate session, @Value("${swaploop.upload-dir:uploads}") String directory) {
         this.db = db;
         this.items = items;
+        this.sql = sql;
+        this.session = session;
         this.root = Path.of(directory).toAbsolutePath().normalize();
     }
 
@@ -95,6 +99,43 @@ public class ItemImages {
 
     private static Problem conflict() {
         return new Problem(409, "VERSION_CONFLICT", "物品已更新，请刷新");
+    }
+
+    @Transactional
+    public ItemService.Item arrange(long uid, long id, long version, List<String> order, Long remove) {
+        var row = items.load(uid,id,true);
+        if (!Set.of("AVAILABLE","OFF_SHELF").contains(row.status()))
+            throw new Problem(409,"ITEM_NOT_EDITABLE","物品不可编辑");
+        Problem.require(version > 0);
+        if (db.bumpVersion(id,uid,version)!=1) throw conflict();
+        var current = db.images(List.of(id)).stream().map(ItemMapper.Image::id).toList();
+        String removedPath = null;
+        List<Long> ids;
+        if (remove != null) {
+            removedPath=db.imagePath(id,remove);
+            if (removedPath==null) throw missing();
+            sql.update("DELETE FROM item_image WHERE item_id=? AND id=?",id,remove);
+            ids=current.stream().filter(i -> !i.equals(remove)).toList();
+        } else {
+            Problem.require(order!=null && order.size()==current.size());
+            ids=order.stream().map(ItemService::id).toList();
+            Problem.require(new HashSet<>(ids).size()==ids.size() && new HashSet<>(ids).equals(new HashSet<>(current)));
+        }
+        // Delete and reinsert rows in the same transaction to avoid unique sort-order collisions.
+        var paths=new HashMap<Long,String>();
+        for(long image:ids) paths.put(image,db.imagePath(id,image));
+        sql.update("DELETE FROM item_image WHERE item_id=?",id);
+        for(int i=0;i<ids.size();i++) sql.update("INSERT INTO item_image(id,item_id,storage_path,sort_order) VALUES(?,?,?,?)",
+                ids.get(i),id,paths.get(ids.get(i)),i+1);
+        final String cleanup=removedPath;
+        if(cleanup!=null) TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try { Files.deleteIfExists(root.resolve(cleanup)); }
+                catch(IOException e) { LoggerFactory.getLogger(ItemImages.class).error("Image cleanup failed",e); }
+            }
+        });
+        session.clearCache();
+        return items.detail(uid,id);
     }
 
     @Transactional(readOnly = true)

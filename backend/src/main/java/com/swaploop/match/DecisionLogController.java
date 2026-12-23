@@ -4,6 +4,8 @@ import com.swaploop.common.*;
 import java.security.Principal;
 import java.time.*;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.apache.ibatis.annotations.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,12 +25,15 @@ record DecisionLogController(DecisionLogs service) {
 @Service
 class DecisionLogs {
     record Log(String id, String itemId, String planId, String eventType, String ruleCode, String action,
-               String reason, int durationMs, Instant createdAt) {}
+               String reason, int durationMs, Instant createdAt, DecisionSnapshot decision) {}
     record Filter(long uid, Long item, Long plan, String rule) {}
     private final LogMapper db;
 
-    DecisionLogs(LogMapper db) {
+    private final DecisionMapper decisions;
+
+    DecisionLogs(LogMapper db, DecisionMapper decisions) {
         this.db = db;
+        this.decisions = decisions;
     }
 
     @Transactional(readOnly = true)
@@ -46,9 +51,13 @@ class DecisionLogs {
             if (!allowed) throw new Problem(403, "FORBIDDEN", "无权访问该物品的记录");
         }
         var f = new Filter(uid, item, plan, rule);
-        var records = db.rows(f, (page - 1L) * size, size).stream().map(r -> new Log(r.id(),r.itemId(),
+        var rows = db.rows(f, (page - 1L) * size, size);
+        Map<Long,DecisionSnapshot> details = rows.isEmpty() ? Map.of() :
+                decisions.forLogs(rows.stream().map(LogMapper.Row::id).toList()).stream()
+                        .collect(Collectors.toMap(DecisionSnapshot::logId, d -> d));
+        var records = rows.stream().map(r -> new Log(r.id(),r.itemId(),
                 r.planId(),r.eventType(),r.ruleCode(),r.action(),r.reason(),r.durationMs(),
-                r.createdAt().toInstant(ZoneOffset.UTC))).toList();
+                r.createdAt().toInstant(ZoneOffset.UTC), details.get(Long.parseLong(r.id())))).toList();
         return new MatchQueries.Page<>(records, db.total(f), page, size);
     }
 }

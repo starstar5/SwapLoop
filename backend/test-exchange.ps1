@@ -154,9 +154,38 @@ try {
     $hall = Invoke-ExchangeApi GET items $tokens[1]
     Assert-Exchange ($hall.records[0].imageUrls[0] -eq $url) 'hall cover image'
     Write-Output 'PASS image upload, size, content, permissions, version and download'
+    $other = Invoke-ExchangeApi POST items $tokens[1] @{
+        title='推荐测试';categoryId='2';valueCents=103500;wishCategoryIds=@('1')
+    } 201
+    $suggest = "agent/recommendations?itemId=$($listing.id)"
+    Invoke-ExchangeApi GET $suggest $tokens[3] $null 403
+    Invoke-ExchangeApi GET 'agent/stats' $null $null 401
+    $advice = Invoke-ExchangeApi GET $suggest $tokens[0]
+    Assert-Exchange ($advice.reasonCode -eq 'PRICE_GAP' -and $advice.suggestions[0].candidateItemId -eq $other.id -and
+        $advice.suggestions[0].suggestedValueCents -eq 93150) 'F12 exact suggested price'
+    $original = Invoke-ExchangeApi GET "items/$($listing.id)" $tokens[0]
+    Assert-Exchange ($original.rowVersion -eq 2 -and $original.valueCents -eq 90000) 'F12 advice is read only'
+    $null = Invoke-ExchangeApi PATCH "items/$($listing.id)" $tokens[0] @{
+        rowVersion=$original.rowVersion;valueCents=$advice.suggestions[0].suggestedValueCents
+    }
+    $pair = Wait-ExchangePlan $tokens[0]
+    $decisionPath = "agent/logs?planId=$($pair.id)&ruleCode=R02"
+    $logs = Invoke-ExchangeApi GET $decisionPath $tokens[0]
+    $evidence = $logs.records[0].decision
+    Assert-Exchange ($evidence.pairCount -eq 1 -and $null -eq $evidence.tripleCount -and
+        $evidence.maxGapPct -eq 10 -and $evidence.eligible -eq 1) 'F11 actual pair search'
+    Invoke-ExchangeApi GET $decisionPath $tokens[3] $null 403
+    $stats = Invoke-ExchangeApi GET 'agent/stats' $tokens[2]
+    Assert-Exchange ($stats.matchedItems -eq 8 -and $stats.coveragePct -eq 100 -and
+        $stats.completedOrders -eq 1 -and $stats.pairPlans -eq 1 -and $stats.triplePlans -eq 2 -and
+        $stats.daily.Count -eq 7 -and $stats.timedSearchCount -ge 2) 'F13 chart totals'
+    Write-Output "PASS F11-F13 decisions=$($stats.decisionCount) matched=$($stats.matchedItems) completed=$($stats.completedOrders)"
     Invoke-ProjectCompose down
     Start-TestExchange
     Assert-TestPhoto $url $tokens[0] $png
+    $reloaded = Invoke-ExchangeApi GET $decisionPath $tokens[1]
+    Assert-Exchange ($reloaded.records[0].decision.searchMicros -eq $evidence.searchMicros -and
+        $reloaded.records[0].decision.reasonCode -eq 'ONLY_CYCLE') 'F11 historical search evidence'
     Write-Output 'PASS photo persistence after recreating both services'
     $history = Invoke-ExchangeApi GET 'orders?status=COMPLETED' $tokens[0]
     $again = Invoke-ExchangeApi POST "$path/receive" $tokens[0]

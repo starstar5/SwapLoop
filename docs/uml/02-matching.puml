@@ -36,7 +36,8 @@ class MatchingAgent #DFF5EE {
 }
 class CycleMatcher {
   best(available, usedKeys, allowThree)
-  - search(all, used, path, length, best)
+  inspect(available, usedKeys, allowThree)
+  - search(all, used, path, length, candidates)
 }
 class MatchPolicy {
   {static} wants(from, to)
@@ -56,8 +57,8 @@ class "ExchangeService.Pool" as Pool <<record>> {
 }
 class ExchangeService #DFF5EE {
   snapshot()
-  create(pool, cycle, event, start)
-  waiting(pool, event, start)
+  create(pool, search, event, start)
+  waiting(pool, search, event, start)
   expire(id)
   reply(uid, id, accept)
   - release(plan, members, timeout, start)
@@ -79,6 +80,25 @@ CycleMatcher ..> Offer
 ExchangeService ..> Pool : 读取快照
 Pool "1" o-- "*" Offer
 ExchangeService --> ExchangeMapper
+interface DecisionMapper {
+  save(decision)
+  forLogs(ids)
+}
+class DecisionSnapshot <<record>>
+class RecommendationEngine {
+  {static} analyze(source, pool, used)
+}
+class AgentInsights {
+  recommend(uid, id)
+  stats()
+}
+interface AnalyticsMapper
+AgentInsights --> AnalyticsMapper
+AgentInsights --> RecommendationEngine
+AgentInsights --> ExchangeService : snapshot
+RecommendationEngine ..> MatchPolicy
+ExchangeService --> DecisionMapper
+DecisionMapper ..> DecisionSnapshot
 note bottom of MatchPolicy
   组合键按物品 ID 和内容版本生成。
   先双人，后尝试三人环。

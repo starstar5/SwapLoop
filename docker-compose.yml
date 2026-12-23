@@ -13,8 +13,10 @@ services:
       - mysql_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
+      - ./database/migrations/002_social.sql:/docker-entrypoint-initdb.d/04-social.sql:ro
+      - ./database/migrations/001_agent_decision.sql:/docker-entrypoint-initdb.d/03-agent-decision.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -u"$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT id FROM exchange_order LIMIT 1"']
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -u"$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT log_id FROM agent_decision LIMIT 1"']
       interval: 5s
       timeout: 5s
       retries: 30
