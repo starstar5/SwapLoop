@@ -1,0 +1,55 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title F15–F16 消息补齐与图片管理
+autonumber
+actor 用户 as U
+participant SocialService as S
+participant ItemImages as I
+database MySQL as D
+collections uploads as F
+U -> S : GET notifications
+group 消息事务
+ S -> D : 锁当前用户
+ S -> D : 从本人参与的日志补齐缺失通知
+ S -> D : 查询本人分页与未读数
+ S --> U : 字符串 ID、UTC 日期的 Inbox DTO
+end
+U -> S : POST notifications/{id}/read
+S -> D : 验证接收人，仅首次写 read_at
+S --> U : 200；非本人统一 404
+U -> I : 排序或删除，带 rowVersion
+group 图片事务
+ I -> D : 验证物主和状态，条件递增版本
+ I -> D : 校验完整图片 ID 集合
+ I -> D : 保留 ID 和路径，重排连续序号
+ I -> I : 清除 MyBatis 会话缓存
+ I -> D : 提交
+end
+opt 删除操作提交成功
+ I -> F : 删除本次移除文件
+end
+I --> U : 最新 Item 与封面顺序
+
+@enduml

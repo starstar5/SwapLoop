@@ -1,0 +1,55 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title F14 交接安排修改与确认
+autonumber
+actor 成员 as U
+participant SocialController as C
+participant SocialService as S
+database MySQL as D
+U -> C : PUT /api/orders/{id}/handover
+C -> S : propose(uid, order, body)
+group 安排事务
+ S -> D : 锁订单并校验成员、待交接状态
+ S -> D : 查询数据库当前时间
+ S -> S : 校验必填版本、时间范围、地点
+ S -> D : 比较当前安排版本
+ alt 版本相同
+  S -> D : 清空原确认，新增或更新安排版本
+  S -> D : 提议人自动确认
+  S -> D : 向所有成员写安排变更通知
+  S -> D : 提交
+ else 旧版本
+  S -> D : 回滚
+ end
+end
+C --> U : 200 完整安排 DTO 或 409
+U -> C : POST .../handover/accept，带版本
+C -> S : accept(uid, order, version)
+S -> D : 锁同一订单，校验成员、状态和版本
+S -> D : 本人未确认时写一条确认
+S --> U : 返回最新计数，重复确认不多计
+note over S,D : 收货也锁同一订单。完成订单不能再修改安排。
+
+@enduml

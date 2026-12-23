@@ -83,18 +83,47 @@ class MatchApiTest {
         assertThat(call(get("/api/profile"),zhang,null,200).at("/data/bio").asText()).isEqualTo("校园交换");
         long order=number("SELECT id FROM exchange_order WHERE status='PENDING_HANDOVER' LIMIT 1");
         String url="/api/orders/"+order+"/handover";
+        var empty=call(get(url),zhang,null,200).get("data");
+        assertThat(empty.get("meetingAt").isNull()).isTrue();
+        assertThat(empty.get("place").isNull()).isTrue();
+        assertThat(empty.get("myAccepted").asBoolean()).isFalse();
         call(get(url),login("wang03"),null,403);
+        call(put(url),zhang,json.writeValueAsString(Map.of("place","图书馆","meetingAt",java.time.Instant.now().plusSeconds(7200).toString())),400);
+        call(put(url),zhang,"{\"version\":0,\"place\":\"图书馆\",\"meetingAt\":\"+10000-01-01T00:00:00Z\"}",400);
+        call(put(url),zhang,"{\"version\":0,\"place\":\"图书馆\",\"meetingAt\":\"invalid\"}",400);
         String body=json.writeValueAsString(Map.of("version",0,"place","图书馆门口","meetingAt",java.time.Instant.now().plusSeconds(7200).toString()));
-        call(put(url),zhang,body,200);
+        var meeting=call(put(url),zhang,body,200).get("data");
+        assertThat(meeting.get("meetingAt").asText()).endsWith("Z");
+        assertThat(meeting.has("meeting_at")).isFalse();
         call(put(url),li,body,409);
         call(post(url+"/accept"),li,"{\"version\":1}",200);
         call(post(url+"/accept"),li,"{\"version\":1}",200);
         assertThat(call(post(url+"/accept"),chen,"{\"version\":1}",200).at("/data/acceptedCount").asInt()).isEqualTo(3);
+        String changed=json.writeValueAsString(Map.of("version",1,"place","食堂","meetingAt",java.time.Instant.now().plusSeconds(10800).toString()));
+        assertThat(call(put(url),li,changed,200).at("/data/acceptedCount").asInt()).isOne();
+        call(post(url+"/accept"),chen,"{\"version\":1}",409);
+        call(post(url+"/accept"),chen,"{}",400);
+        race(() -> {
+            try { call(post(url+"/accept"),chen,"{\"version\":2}",200); }
+            catch(Exception e) { throw new RuntimeException(e); }
+        }, () -> {
+            try { call(post(url+"/accept"),chen,"{\"version\":2}",200); }
+            catch(Exception e) { throw new RuntimeException(e); }
+        });
+        assertThat(call(get(url),li,null,200).at("/data/acceptedCount").asInt()).isEqualTo(2);
         var inbox=call(get("/api/notifications"),zhang,null,200);
+        assertThat(inbox.at("/data/records/0/id").isTextual()).isTrue();
+        assertThat(inbox.at("/data/records/0/createdAt").asText()).endsWith("Z");
+        assertThat(inbox.at("/data/records/0/readAt").isNull()).isTrue();
+        var repeated=call(get("/api/notifications"),zhang,null,200);
+        assertThat(repeated.at("/data/total")).isEqualTo(inbox.at("/data/total"));
         String message=inbox.at("/data/records/0/id").asText();
         call(post("/api/notifications/"+message+"/read"),li,null,404);
         call(post("/api/notifications/"+message+"/read"),zhang,null,200);
+        var firstRead=call(get("/api/notifications"),zhang,null,200).at("/data/records/0/readAt");
         call(post("/api/notifications/"+message+"/read"),zhang,null,200);
+        assertThat(call(get("/api/notifications"),zhang,null,200).at("/data/records/0/readAt")).isEqualTo(firstRead);
+        call(post("/api/notifications/"+message+"/read"),zhang,"{}",400);
         var item=call(get("/api/items/110"),zhang,null,200).get("data");
         var urls=item.get("imageUrls");
         var ids=new java.util.ArrayList<String>();
