@@ -1,0 +1,21 @@
+spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:swaploop}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: ${MYSQL_USER:swaploop}
+    password: ${MYSQL_PASSWORD}
+  jackson:
+    parser:
+      strict-duplicate-detection: true
+    deserialization:
+      fail-on-trailing-tokens: true
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+mybatis-plus:
+  configuration:
+    arg-name-based-constructor-auto-mapping: true

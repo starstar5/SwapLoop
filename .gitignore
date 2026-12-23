@@ -1,0 +1,10 @@
+.env
+.env.local
+**/target/
+**/node_modules/
+**/dist/
+.idea/
+*.iml
+uploads/
+mysql_data/
+docker-compose.override.yml

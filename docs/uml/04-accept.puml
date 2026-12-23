@@ -1,0 +1,62 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title M03  ·  回复与全员同意建单
+autonumber "<b>00</b>"
+
+actor 成员 as U
+participant MatchController as C
+participant ExchangeService as S
+participant ExchangeMapper as M
+database MySQL as D
+U -> C : POST /api/matches/{id}/accept
+C -> S : reply(uid, id, true)
+group 同一回复事务
+ S -> M : lockPlan(id)，读取成员
+ M -> D : SELECT ... FOR UPDATE
+ S -> S : 成员、个人决定、方案状态
+ alt 重复同意
+  S -> S : 读取当前方案，不重复写入
+ else 未表态且方案待确认
+  opt 最后一人
+   S -> M : verify，复核物品锁归属
+  end
+  S -> M : decide(..., expiresAt)
+  M -> D : 仅 WAITING 且数据库时间早于截止时写入
+  alt 已到期
+   S -> D : EXPIRED，整组释放，记录 R08
+   S -> S : 发布重配事件
+  else 部分同意
+   S -> D : 记录 R06 SAVE_REPLY
+  else 全员同意
+   S -> D : ACCEPTED，创建唯一待交接订单
+   S -> D : 记录 R06 CREATE_ORDER，物品仍 LOCKED
+  end
+ end
+ S -> D : 提交
+end
+S --> C : 方案或过期标记
+C --> U : 200 含确认进度，或提交释放后 409
+note over C,S : 非成员 403，反悔或方案已关闭 409，不修改决定。
+@enduml

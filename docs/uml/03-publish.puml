@@ -1,0 +1,69 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title I04 / F04  ·  发布物品与异步匹配
+autonumber "<b>00</b>"
+
+actor 物主 as U
+participant ItemController as C
+participant ItemService as S
+participant MatchingAgent as A
+participant CycleMatcher as M
+participant MatchPolicy as P
+participant ExchangeService as X
+database MySQL as D
+U -> C : POST /api/items
+C -> S : create(uid, body)
+group 发布事务
+ S -> D : 保存物品与非空心愿集合
+ S -> S : 发布 MatchEvent
+ S -> D : 提交
+end
+par HTTP 响应
+ S --> C : Item
+ C --> U : 201，物品已保存
+else 提交后异步执行
+ S ->> A : afterCommit(event)
+ loop 重新读取候选池，直到无解或连续冲突三次
+  A -> X : snapshot()
+  X -> D : 在架快照、心愿、已用组合
+  X --> A : Pool
+  A -> M : best(offers, used)
+  M -> P : wants / RANK / key
+  M --> A : 选中环或空结果
+  alt 有可用环
+   A -> X : create(pool, cycle, event, start)
+   X -> D : 按 ID 锁行，复核版本与心愿
+   alt 全部通过
+    X -> D : 方案、锁定、成员快照、日志一起提交
+   else 冲突
+    X -> D : 整体回滚，重新读取
+   end
+  else 无可用环
+   A -> X : 有触发物品时调用 waiting()
+   X -> D : 快照仍有效才记录等待原因
+  end
+ end
+end
+@enduml

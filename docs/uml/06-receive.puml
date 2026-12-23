@@ -1,0 +1,58 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title O03 / R09  ·  确认收货与完成交换
+autonumber "<b>00</b>"
+
+actor 成员 as U
+participant OrderController as C
+participant OrderService as S
+participant OrderMapper as M
+database MySQL as D
+U -> C : POST /api/orders/{id}/receive
+C -> S : receive(uid, id)
+group 收货事务
+ S -> M : lock(id)
+ M -> D : 锁订单行后读取进度与本人资格
+ alt 本人已收货
+  S -> S : 返回当前订单，保留首次收货时间
+ else 首次收货
+  S -> M : expected(plan) 与 locked(plan)
+  M -> D : 对比成员交出物品和锁定集合
+  S -> M : receive(plan, uid)
+  M -> D : 仅写本人尚为空的 received_at
+  alt 全员收货
+   S -> D : 完成订单，写入完成时间
+   S -> D : 全部 EXCHANGED，清锁并递增行版本
+   S -> D : R09 COMPLETE
+  else 仍有人未收货
+   S -> D : R09 RECEIVE，保持物品锁定
+  end
+ end
+ S -> D : 校验写入数量后提交
+end
+S --> C : 最新订单
+C --> U : 200，receivedCount 和 myReceived
+note over S,D : 锁归属或更新数量异常则整笔回滚，非成员返回 403。
+@enduml
