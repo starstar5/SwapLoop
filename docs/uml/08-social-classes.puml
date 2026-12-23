@@ -1,0 +1,68 @@
+@startuml
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam titleFontColor #153856
+skinparam titleFontSize 20
+skinparam ArrowColor #346583
+skinparam NoteBackgroundColor #FFF5DB
+skinparam NoteBorderColor #D2A347
+skinparam ParticipantBackgroundColor #E7F3FA
+skinparam ParticipantBorderColor #32739A
+skinparam ParticipantFontColor #133B59
+skinparam SequenceGroupHeaderFontColor #15584F
+skinparam SequenceGroupBorderColor #509888
+skinparam SequenceGroupBackgroundColor #E7F6EF
+skinparam SequenceLifeLineBorderColor #94B4C2
+skinparam ClassBackgroundColor #EFF7FC
+skinparam ClassBorderColor #346583
+skinparam ClassAttributeIconSize 0
+skinparam PackageBackgroundColor #FBFCFE
+skinparam PackageBorderColor #B7CBDB
+skinparam roundcorner 10
+title F14–F17 服务与事务
+hide empty members
+class SocialController {
+ profile()
+ propose()
+ accept()
+ inbox()
+ read()
+}
+class SocialService {
+ profile(uid)
+ update(uid, body)
+ meeting(uid, order)
+ propose(uid, order, body)
+ accept(uid, order, version)
+ inbox(uid, page, size)
+ read(uid, id)
+}
+class "SocialService.MeetingView" as View <<record>>
+class "SocialService.Message" as Msg <<record>>
+class JdbcTemplate
+class ImageController
+class ItemImages {
+ arrange(uid, item, version, order, remove)
+}
+class ItemService
+interface ItemMapper
+class SqlSessionTemplate
+SocialController --> SocialService
+SocialService --> JdbcTemplate
+SocialService ..> View
+SocialService ..> Msg
+ImageController --> ItemImages
+ItemImages --> ItemService : 物主和可编辑状态
+ItemImages --> ItemMapper : 条件递增行版本
+ItemImages --> JdbcTemplate : 事务内重排
+ItemImages --> SqlSessionTemplate : 清理本事务查询缓存
+note bottom of SocialService
+ 写交接先锁订单，修改版本与确认同事务。
+ 拉取消息先锁用户，日志补齐按用户与事件去重。
+ 只返回 DTO，ID 字符串、UTC 时间。
+end note
+
+@enduml

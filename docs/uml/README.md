@@ -63,3 +63,23 @@ I06、I07 共用物品的可见性规则。上传回滚时删除新增文件，�
 ```powershell
 java -jar backend/target/plantuml.jar -charset UTF-8 -nometadata -tsvg "docs/uml/*.puml"
 ```
+
+## F14–F17 扩展图
+
+### 服务类图
+
+[PlantUML 源码](08-social-classes.puml)
+
+![服务类图](08-social-classes.svg)
+
+### 交接安排与版本确认
+
+[PlantUML 源码](09-handover.puml)
+
+![交接安排与版本确认](09-handover.svg)
+
+### 消息补齐与图片管理
+
+[PlantUML 源码](10-inbox-images.puml)
+
+![消息补齐与图片管理](10-inbox-images.svg)

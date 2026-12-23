@@ -110,6 +110,29 @@ try {
     $accepted = Invoke-ExchangeApi POST $reply $tokens[2]
     Assert-Exchange ($accepted.status -eq 'ACCEPTED' -and $accepted.orderId) 'order creation'
     $path = "orders/$($accepted.orderId)"
+    $profile = Invoke-ExchangeApi PATCH profile $tokens[0] @{nickname='交接成员';bio='校园交换'}
+    Assert-Exchange ($profile.id -is [string] -and $profile.bio -eq '校园交换') 'profile contract'
+    $handoverPath = "$path/handover"
+    Invoke-ExchangeApi GET $handoverPath $tokens[3] $null 403
+    $empty = Invoke-ExchangeApi GET $handoverPath $tokens[0]
+    Assert-Exchange ($empty.version -eq 0 -and $null -eq $empty.meetingAt -and !$empty.myAccepted) 'empty handover contract'
+    $at = [DateTimeOffset]::UtcNow.AddHours(2).ToString('o')
+    Invoke-ExchangeApi PUT $handoverPath $tokens[0] @{meetingAt=$at;place='图书馆'} 400
+    $arrangement = Invoke-ExchangeApi PUT $handoverPath $tokens[0] @{version=0;meetingAt=$at;place='图书馆'}
+    Assert-Exchange ($arrangement.version -eq 1 -and $arrangement.acceptedCount -eq 1) 'handover creation'
+    Invoke-ExchangeApi PUT $handoverPath $tokens[1] @{version=0;meetingAt=$at;place='图书馆'} 409
+    $null = Invoke-ExchangeApi POST "$handoverPath/accept" $tokens[1] @{version=1}
+    $null = Invoke-ExchangeApi POST "$handoverPath/accept" $tokens[1] @{version=1}
+    $confirmed = Invoke-ExchangeApi POST "$handoverPath/accept" $tokens[2] @{version=1}
+    Assert-Exchange ($confirmed.acceptedCount -eq 3) 'handover all confirmed'
+    $messages = Invoke-ExchangeApi GET notifications $tokens[0]
+    $messageId = $messages.records[0].id
+    Assert-Exchange ($messageId -is [string] -and $null -eq $messages.records[0].readAt) 'notification contract'
+    Invoke-ExchangeApi POST "notifications/$messageId/read" $tokens[1] $null 404
+    $null = Invoke-ExchangeApi POST "notifications/$messageId/read" $tokens[0]
+    $null = Invoke-ExchangeApi POST "notifications/$messageId/read" $tokens[0]
+    Write-Output 'PASS F14 F15 F17 handover versions, message ownership and profile'
+
     $repeat = Invoke-ExchangeApi POST $reply $tokens[2]
     Assert-Exchange ($repeat.orderId -eq $accepted.orderId) 'unique order'
     Invoke-ExchangeApi GET $path $tokens[3] $null 403
@@ -154,6 +177,15 @@ try {
     $hall = Invoke-ExchangeApi GET items $tokens[1]
     Assert-Exchange ($hall.records[0].imageUrls[0] -eq $url) 'hall cover image'
     Write-Output 'PASS image upload, size, content, permissions, version and download'
+    $two = Send-TestPhoto $listing.id $tokens[0] 2 201
+    $imageIds = @($two.imageUrls | ForEach-Object { ($_ -split '/')[-1] })
+    $reordered = Invoke-ExchangeApi PUT "items/$($listing.id)/images" $tokens[0] @{rowVersion=3;imageIds=@($imageIds[1],$imageIds[0])}
+    Assert-Exchange ($reordered.imageUrls[0] -eq $two.imageUrls[1]) 'reordered cover'
+    $removed = Invoke-ExchangeApi DELETE "items/$($listing.id)/images/$($imageIds[1])?rowVersion=4" $tokens[0]
+    Assert-Exchange ($removed.imageUrls.Count -eq 1 -and $removed.rowVersion -eq 5) 'delete cover and compact'
+    Invoke-ExchangeApi GET "items/$($listing.id)/images/$($imageIds[1])" $tokens[0] $null 404
+    Write-Output 'PASS F16 cover sorting and deletion'
+
     $other = Invoke-ExchangeApi POST items $tokens[1] @{
         title='推荐测试';categoryId='2';valueCents=103500;wishCategoryIds=@('1')
     } 201
@@ -164,7 +196,7 @@ try {
     Assert-Exchange ($advice.reasonCode -eq 'PRICE_GAP' -and $advice.suggestions[0].candidateItemId -eq $other.id -and
         $advice.suggestions[0].suggestedValueCents -eq 93150) 'F12 exact suggested price'
     $original = Invoke-ExchangeApi GET "items/$($listing.id)" $tokens[0]
-    Assert-Exchange ($original.rowVersion -eq 2 -and $original.valueCents -eq 90000) 'F12 advice is read only'
+    Assert-Exchange ($original.rowVersion -eq 5 -and $original.valueCents -eq 90000) 'F12 advice is read only'
     $null = Invoke-ExchangeApi PATCH "items/$($listing.id)" $tokens[0] @{
         rowVersion=$original.rowVersion;valueCents=$advice.suggestions[0].suggestedValueCents
     }
@@ -188,6 +220,15 @@ try {
         $reloaded.records[0].decision.reasonCode -eq 'ONLY_CYCLE') 'F11 historical search evidence'
     Write-Output 'PASS photo persistence after recreating both services'
     $history = Invoke-ExchangeApi GET 'orders?status=COMPLETED' $tokens[0]
+    $persistedMeeting = Invoke-ExchangeApi GET $handoverPath $tokens[0]
+    Assert-Exchange ($persistedMeeting.version -eq 1 -and $persistedMeeting.acceptedCount -eq 3) 'handover persistence'
+    $persistedProfile = Invoke-ExchangeApi GET profile $tokens[0]
+    Assert-Exchange ($persistedProfile.bio -eq '校园交换' -and $persistedProfile.nickname -eq '交接成员') 'profile persistence'
+    $persistedInbox = Invoke-ExchangeApi GET notifications $tokens[0]
+    $savedMessage = @($persistedInbox.records | Where-Object { $_.id -eq $messageId })
+    Assert-Exchange ($savedMessage.Count -eq 1 -and $null -ne $savedMessage[0].readAt) 'read notification persistence'
+    Invoke-ExchangeApi GET "items/$($listing.id)/images/$($imageIds[1])" $tokens[0] $null 404
+    Write-Output 'PASS F14-F17 persistence after container recreation'
     $again = Invoke-ExchangeApi POST "$path/receive" $tokens[0]
     Assert-Exchange ($history.total -eq 1 -and $history.records[0].id -eq $done.id -and
         $again.completedAt -eq $done.completedAt -and $again.receivedCount -eq 3) 'persistence and completed replay'
