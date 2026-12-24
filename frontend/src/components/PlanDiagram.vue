@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCover from '@/components/ItemCover.vue';
 import { ArrowDown, ArrowRight } from '@element-plus/icons-vue';
 import { userById } from '@/domain/serverAdapter';
 const props = defineProps<{
@@ -18,7 +19,7 @@ function person(id: string) {
     <div v-for="(entry, index) in plan.entries" :key="entry.itemId" class="transfer-row">
       <span class="transfer-step">{{ String(Number(index) + 1).padStart(2, '0') }}</span>
       <div class="transfer-object">
-        <img v-if="entry.photo" :src="entry.photo" alt="" /><span v-else class="transfer-image photo-placeholder"
+        <ItemCover v-if="entry.cover" :address="entry.cover" alt="" /><span v-else class="transfer-image photo-placeholder"
           >暂无照片</span
         >
         <div>

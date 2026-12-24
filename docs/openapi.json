@@ -300,7 +300,14 @@
           },
           {
             "in": "query",
+            "name": "categoryScope",
+            "schema": { "type": "string", "enum": ["item", "wish"], "default": "item" },
+            "description": "按物品类别或心愿筛选，选择子类也匹配接受其大类的心愿"
+          },
+          {
+            "in": "query",
             "name": "categoryId",
+            "description": "大类或具体子类编号",
             "schema": {
               "type": "string",
               "pattern": "^[1-9][0-9]{0,18}$",
@@ -2239,13 +2246,19 @@
             "pattern": "^[1-9][0-9]{0,18}$",
             "description": "十进制正整数，最大 9223372036854775807"
           },
+          "parentId": {
+            "type": "string",
+            "nullable": true,
+            "description": "大类为 null，子类指向所属大类编号"
+          },
           "name": {
             "type": "string"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "parentId"
         ],
         "additionalProperties": false
       },
@@ -2273,6 +2286,7 @@
             "description": "单位为分"
           },
           "wishCategoryIds": {
+            "description": "可选大类或子类，整类包含其全部子类",
             "type": "array",
             "items": {
               "type": "string",
@@ -2322,6 +2336,7 @@
                 "description": "单位为分"
               },
               "wishCategoryIds": {
+                "description": "可选大类或子类，整类包含其全部子类",
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -2399,6 +2414,7 @@
             "description": "单位为分"
           },
           "wishCategoryIds": {
+            "description": "可选大类或子类，整类包含其全部子类",
             "type": "array",
             "items": {
               "type": "string",

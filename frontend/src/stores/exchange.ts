@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import type { ItemDto } from '@/api/types';
+import type { ItemDto, OrderDto, PageDto } from '@/api/types';
 import * as itemApi from '@/api/items';
 import * as matchApi from '@/api/matches';
 import * as orderApi from '@/api/orders';
@@ -22,31 +22,54 @@ function emptyState() {
   return { sequence: 0, items: [] as any[], plans: [] as any[], orders: [] as any[], logs: [] as any[] };
 }
 
-async function loadServerItem(entry: ItemDto, remoteCategories: any[]) {
-  const photos = await Promise.all(
-    (entry.imageUrls || []).map(async (address: string) => {
-      const match = address.match(/\/api\/items\/([^/]+)\/images\/([^/?]+)/);
-      if (!match) return '';
-      const cacheKey = `${entry.id}:${match[2]}`;
-      try {
-        const cached = serverImageCache.get(cacheKey);
-        if (cached) return cached;
-        const blob = await itemApi.readImage(match[1], match[2]);
-        if (serverImageCache.has(cacheKey)) return serverImageCache.get(cacheKey)!;
-        const source = URL.createObjectURL(blob);
-        serverImageCache.set(cacheKey, source);
-        return source;
-      } catch {
-        return '';
-      }
-    }),
-  );
-  return { ...serverItem(entry, photos[0] || '', remoteCategories), photos };
+type HistoryKind = 'plans' | 'orders';
+const pageSize = 20;
+
+function historyState() {
+  return { page: 0, total: 0, loading: false, revision: 0 };
+}
+
+// Refresh only pages that can change during polling. Manual refresh reconciles all loaded pages.
+async function historyPages<T>(
+  list: (page: number, size: number) => Promise<PageDto<T>>,
+  requested: number[],
+  lastPage: number,
+  previousTotal: number,
+) {
+  const results = await Promise.all(requested.map((page) => list(page, pageSize)));
+  const total = results[0].total;
+  // Inserts can shift every page boundary. Reconcile missing pages once, without retry loops.
+  if (total !== previousTotal && requested.length < lastPage) {
+    const missing = Array.from({ length: lastPage }, (_, i) => i + 1).filter((p) => !requested.includes(p));
+    results.push(...await Promise.all(missing.map((page) => list(page, pageSize))));
+  }
+  return { total, records: results.flatMap((result) => result.records) };
+}
+
+export async function loadPhoto(address: string) {
+  const match = address.match(/^\/api\/items\/(\d+)\/images\/(\d+)$/);
+  if (!match) return '';
+  const key = match[1] + ':' + match[2];
+  try {
+    const cached = serverImageCache.get(key);
+    if (cached) return cached;
+    const blob = await itemApi.readImage(match[1], match[2]);
+    if (!serverImageCache.has(key)) serverImageCache.set(key, URL.createObjectURL(blob));
+    return serverImageCache.get(key)!;
+  } catch {
+    return '';
+  }
+}
+
+async function loadGallery(entry: ItemDto, categories: any[]) {
+  const photos = await Promise.all(entry.imageUrls.map(loadPhoto));
+  return { ...serverItem(entry, photos[0] || '', categories), photos };
 }
 
 export const useExchangeStore = defineStore('exchange', {
   state: () => ({
     data: emptyState(),
+    history: { plans: historyState(), orders: historyState() },
     hallIds: new Set<string>(),
     remoteItemsPage: 1,
     remoteItemsTotal: 0,
@@ -55,6 +78,7 @@ export const useExchangeStore = defineStore('exchange', {
     remoteMineTotal: 0,
     remoteItemKeyword: '',
     remoteItemCategoryId: '',
+    remoteCategoryScope: 'item' as 'item' | 'wish',
     remoteItemQuerySequence: 0,
     remoteLogsPage: 1,
     remoteLogsTotal: 0,
@@ -77,11 +101,7 @@ export const useExchangeStore = defineStore('exchange', {
       );
     },
     myOrders(): any[] {
-      return this.data.orders.filter((order: any) =>
-        this.data.plans
-          .find((plan: any) => plan.id === order.planId)
-          ?.entries.some((entry: any) => entry.owner === this.actorId),
-      );
+      return this.data.orders.filter((order) => order.entries.some((entry: any) => entry.owner === this.actorId));
     },
     myLogs(): any[] {
       return this.data.logs.filter((log: any) => log.actorId === this.actorId);
@@ -104,6 +124,71 @@ export const useExchangeStore = defineStore('exchange', {
     setActor(account: { id: string }) {
       this.actorId = account.id;
     },
+    async mapOrders(records: OrderDto[], plans: any[], items: Map<string, any>) {
+      const known = new Map(plans.map((plan) => [plan.id, plan]));
+      const previous = new Map(this.data.orders.map((order) => [order.id, order]));
+      const actor = this.actorId;
+      return Promise.all(records.map(async (entry) => {
+        const old = previous.get(entry.id);
+        let plan = known.get(entry.planId);
+        if (!plan || plan.status !== 'ordered') {
+          plan = old || matchPlan(await matchApi.detail(entry.planId), items, actor);
+        }
+        const meeting = old?.status === 'completed' && old.meeting
+          ? old.meeting
+          : await socialApi.handover(entry.id).catch(() => old?.meeting ?? null);
+        return { ...serverOrder(entry, plan, actor), meeting };
+      }));
+    },
+    async refreshHistory(kind: HistoryKind, mode: 'refresh' | 'more' | 'poll' = 'refresh') {
+      const state = this.history[kind];
+      if (!this.actorId || (state.loading && mode !== 'refresh')) return;
+      const more = mode === 'more';
+      if (more && state.page * pageSize >= state.total) return;
+      const revision = ++state.revision;
+      state.loading = true;
+      const current = this.data[kind];
+      const active = kind === 'plans' ? 'pending' : 'handover';
+      const pages = more ? [state.page + 1] : Array.from({ length: state.page || 1 }, (_, i) => i + 1);
+      const requested = mode === 'poll' ? pages.filter((page) => page === 1 ||
+        current.slice((page - 1) * pageSize, page * pageSize).some((row) => row.status === active)) : pages;
+      const lastPage = pages[pages.length - 1];
+      const valid = () => state === this.history[kind] && revision === state.revision;
+      try {
+        const items = new Map(this.data.items.map((item) => [item.id, item]));
+        let rows: any[];
+        let total: number;
+        if (kind === 'plans') {
+          const result = await historyPages(matchApi.list, requested, lastPage, state.total);
+          if (!valid()) return;
+          total = result.total;
+          rows = result.records.map((dto) => matchPlan(dto, items, this.actorId));
+        } else {
+          const result = await historyPages(orderApi.list, requested, lastPage, state.total);
+          if (!valid()) return;
+          total = result.total;
+          rows = await this.mapOrders(result.records, this.data.plans, items);
+        }
+        if (!valid()) return;
+        const replace = mode === 'refresh' || total !== state.total;
+        const merged = new Map((replace ? [] : current).map((row) => [row.id, row]));
+        for (const row of rows) merged.set(row.id, row);
+        this.data[kind] = [...merged.values()].sort((a, b) =>
+          b.id.length - a.id.length || b.id.localeCompare(a.id),
+        );
+        state.total = total;
+        state.page = lastPage;
+      } finally {
+        if (valid()) state.loading = false;
+      }
+    },
+    async loadMoreHistory(kind: HistoryKind) {
+      try {
+        await this.refreshHistory(kind, 'more');
+      } catch {
+        this.tell('暂时无法加载更多记录，请重试。', 'error');
+      }
+    },
     async loadRemote() {
       if (!this.actorId) return;
       const querySequence = ++this.remoteItemQuerySequence;
@@ -116,6 +201,7 @@ export const useExchangeStore = defineStore('exchange', {
           scope: 'hall',
           keyword: keyword || undefined,
           categoryId: categoryId || undefined,
+          categoryScope: this.remoteCategoryScope,
           page: 1,
           size: this.remoteItemsPageSize,
         }),
@@ -123,6 +209,7 @@ export const useExchangeStore = defineStore('exchange', {
           scope: 'mine',
           keyword: keyword || undefined,
           categoryId: categoryId || undefined,
+          categoryScope: this.remoteCategoryScope,
           page: 1,
           size: 100,
         }),
@@ -145,41 +232,21 @@ export const useExchangeStore = defineStore('exchange', {
       const remoteItems = [
         ...new Map([...hall.records, ...mine.records].map((entry) => [entry.id, entry])).values(),
       ];
-      const itemsWithPhotos = await Promise.all(
-        remoteItems.map((entry: any) => loadServerItem(entry, this.remoteCategories)),
-      );
+      const items = remoteItems.map((entry) => serverItem(entry, '', this.remoteCategories));
       if (querySequence !== this.remoteItemQuerySequence) return;
-      const transferPlans = [...matches.records];
-      const knownPlanIds = new Set(transferPlans.map((plan) => plan.id));
-      const missingPlanIds = [
-        ...new Set(orders.records.map((order) => order.planId).filter((id) => !knownPlanIds.has(id))),
-      ];
-      transferPlans.push(...(await Promise.all(missingPlanIds.map((id) => matchApi.detail(id)))));
-      if (querySequence !== this.remoteItemQuerySequence) return;
-      const itemMap = new Map(itemsWithPhotos.map((entry: any) => [entry.id, entry]));
-      const mappedPlans = transferPlans.map((entry) => matchPlan(entry, itemMap, this.actorId));
-      const plansById = new Map(mappedPlans.map((entry: any) => [entry.id, entry]));
-      const handovers = await Promise.all(
-        orders.records.map(async (entry) => {
-          try {
-            return [entry.id, await socialApi.handover(entry.id)] as const;
-          } catch {
-            return [entry.id, null] as const;
-          }
-        }),
-      );
+      const itemMap = new Map(items.map((entry) => [entry.id, entry]));
+      const plans = matches.records.map((entry) => matchPlan(entry, itemMap, this.actorId));
+      const mappedOrders = await this.mapOrders(orders.records, plans, itemMap);
       if (querySequence !== this.remoteItemQuerySequence) return;
       registerRemoteUser(profile);
       this.hallIds = new Set(hall.records.map((item) => item.id));
-      const handoverByOrder = new Map(handovers);
+      this.history.plans = { ...historyState(), page: matches.page, total: matches.total };
+      this.history.orders = { ...historyState(), page: orders.page, total: orders.total };
       this.data = {
         sequence: this.data.sequence,
-        items: itemsWithPhotos,
-        plans: mappedPlans,
-        orders: orders.records.map((entry) => ({
-          ...serverOrder(entry, plansById.get(entry.planId), this.actorId),
-          meeting: handoverByOrder.get(entry.id),
-        })),
+        items,
+        plans,
+        orders: mappedOrders,
         logs: logs.records.map((entry) => serverLog(entry, this.actorId)),
       };
     },
@@ -193,12 +260,11 @@ export const useExchangeStore = defineStore('exchange', {
           scope: 'hall',
           keyword: this.remoteItemKeyword || undefined,
           categoryId: this.remoteItemCategoryId || undefined,
+          categoryScope: this.remoteCategoryScope,
           page,
           size: this.remoteItemsPageSize,
         });
-        const incoming = await Promise.all(
-          hall.records.map((entry: any) => loadServerItem(entry, this.remoteCategories)),
-        );
+        const incoming = hall.records.map((entry) => serverItem(entry, '', this.remoteCategories));
         if (querySequence !== this.remoteItemQuerySequence) return false;
         const known = new Set(this.data.items.map((item: any) => item.id));
         this.data.items = [...this.data.items, ...incoming.filter((item: any) => !known.has(item.id))];
@@ -213,10 +279,11 @@ export const useExchangeStore = defineStore('exchange', {
         if (querySequence === this.remoteItemQuerySequence) this.remoteItemsLoading = false;
       }
     },
-    async queryRemoteItems(keyword: string, categoryId = '') {
+    async queryRemoteItems(keyword: string, categoryId = '', scope: 'item' | 'wish' = 'item') {
       const sequence = ++this.remoteItemQuerySequence;
       this.remoteItemKeyword = keyword.trim().slice(0, 80);
       this.remoteItemCategoryId = categoryId;
+      this.remoteCategoryScope = scope;
       this.remoteItemsLoading = true;
       try {
         const [page, mine] = await Promise.all([
@@ -224,6 +291,7 @@ export const useExchangeStore = defineStore('exchange', {
             scope: 'hall',
             keyword: this.remoteItemKeyword || undefined,
             categoryId: categoryId || undefined,
+            categoryScope: this.remoteCategoryScope,
             page: 1,
             size: this.remoteItemsPageSize,
           }),
@@ -231,6 +299,7 @@ export const useExchangeStore = defineStore('exchange', {
             scope: 'mine',
             keyword: this.remoteItemKeyword || undefined,
             categoryId: categoryId || undefined,
+            categoryScope: this.remoteCategoryScope,
             page: 1,
             size: 100,
           }),
@@ -238,7 +307,7 @@ export const useExchangeStore = defineStore('exchange', {
         const records = [
           ...new Map([...page.records, ...mine.records].map((entry: any) => [entry.id, entry])).values(),
         ];
-        const items = await Promise.all(records.map((entry: any) => loadServerItem(entry, this.remoteCategories)));
+        const items = records.map((entry) => serverItem(entry, '', this.remoteCategories));
         if (sequence !== this.remoteItemQuerySequence) return;
         this.hallIds = new Set(page.records.map((item) => item.id));
         this.data.items = items;
@@ -263,12 +332,11 @@ export const useExchangeStore = defineStore('exchange', {
           scope: 'mine',
           keyword: this.remoteItemKeyword || undefined,
           categoryId: this.remoteItemCategoryId || undefined,
+          categoryScope: this.remoteCategoryScope,
           page: pageNumber,
           size: 100,
         });
-        const incoming = await Promise.all(
-          page.records.map((entry: any) => loadServerItem(entry, this.remoteCategories)),
-        );
+        const incoming = page.records.map((entry) => serverItem(entry, '', this.remoteCategories));
         if (querySequence !== this.remoteItemQuerySequence) return;
         const known = new Set(this.data.items.map((entry: any) => entry.id));
         this.data.items.push(...incoming.filter((entry: any) => !known.has(entry.id)));
@@ -306,7 +374,7 @@ export const useExchangeStore = defineStore('exchange', {
     },
     async getItem(id: string) {
       try {
-        return await loadServerItem(await itemApi.detail(id), this.remoteCategories);
+        return await loadGallery(await itemApi.detail(id), this.remoteCategories);
       } catch (error: any) {
         this.tell(error.response?.data?.message || '无法读取这件物品，请刷新后重试。', 'error');
         return null;
@@ -335,15 +403,12 @@ export const useExchangeStore = defineStore('exchange', {
             break;
           }
         }
-        try {
-          await this.loadRemote();
-        } catch {
-          warning += '物品已保存，请刷新查看最新状态。';
+        if (warning) {
+          await this.loadRemote().catch(() => undefined);
+          this.tell(warning, 'error');
+        } else {
+          await this.afterSave(itemId ? '物品信息已更新。' : '发布成功，系统会按心愿自动匹配。');
         }
-        this.tell(
-          warning || (itemId ? '物品信息已更新。' : '发布成功，系统会按心愿自动匹配。'),
-          warning ? 'error' : 'success',
-        );
         return true;
       } catch (error: any) {
         if (error.response?.status === 409) await this.loadRemote().catch(() => undefined);
@@ -351,13 +416,23 @@ export const useExchangeStore = defineStore('exchange', {
         return false;
       }
     },
+    async afterSave(message: string, kind?: HistoryKind) {
+      const actor = this.actorId;
+      try {
+        if (kind) await this.refreshHistory(kind);
+        else await this.loadRemote();
+      } catch {
+        message += ' 刷新失败，请稍后刷新查看最新状态。';
+      }
+      if (actor === this.actorId) this.tell(message);
+    },
     async withdraw(id: string) {
       try {
         const item = this.data.items.find((entry: any) => entry.id === id);
         if (!item) throw new Error('找不到这件物品，请刷新列表。');
-        await itemApi.setListingStatus(id, item.rowVersion, 'OFF_SHELF');
-        await this.loadRemote();
-        this.tell('物品已下架，可随时重新上架。');
+        const saved = await itemApi.setListingStatus(id, item.rowVersion, 'OFF_SHELF');
+        Object.assign(item, serverItem(saved, item.photo, this.remoteCategories));
+        await this.afterSave('物品已下架，可随时重新上架。');
       } catch (error: any) {
         if (error.response?.status === 409) await this.loadRemote().catch(() => undefined);
         this.tell(error?.response?.data?.message || error.message || '下架失败，请刷新后重试。', 'error');
@@ -367,9 +442,9 @@ export const useExchangeStore = defineStore('exchange', {
       try {
         const item = this.data.items.find((entry: any) => entry.id === id);
         if (!item) throw new Error('找不到这件物品，请刷新列表。');
-        await itemApi.setListingStatus(id, item.rowVersion, 'AVAILABLE');
-        await this.loadRemote();
-        this.tell('物品已重新上架，系统会按心愿重新匹配。');
+        const saved = await itemApi.setListingStatus(id, item.rowVersion, 'AVAILABLE');
+        Object.assign(item, serverItem(saved, item.photo, this.remoteCategories));
+        await this.afterSave('物品已重新上架，系统会按心愿重新匹配。');
       } catch (error: any) {
         if (error.response?.status === 409) await this.loadRemote().catch(() => undefined);
         this.tell(error?.response?.data?.message || error.message || '重新上架失败，请刷新后重试。', 'error');
@@ -412,12 +487,14 @@ export const useExchangeStore = defineStore('exchange', {
           new Date(form.time).toISOString(),
           form.place.trim(),
         );
+        this.history.orders.revision++;
+        this.history.orders.loading = false;
         const order = this.data.orders.find((entry: any) => entry.id === orderId);
         if (order) order.meeting = updated;
         this.tell('交接时间与地点已更新，其他参与者可以确认安排。');
         return true;
       } catch (error: any) {
-        await this.loadRemote().catch(() => undefined);
+        await this.refreshHistory('orders').catch(() => undefined);
         this.tell(error?.response?.data?.message || error.message || '交接安排保存失败。', 'error');
         return false;
       }
@@ -427,10 +504,13 @@ export const useExchangeStore = defineStore('exchange', {
       try {
         if (!order?.meeting?.version) throw new Error('对方尚未提出交接安排。');
         const meeting = await socialApi.acceptHandover(orderId, order.meeting.version);
-        order.meeting = meeting;
+        this.history.orders.revision++;
+        this.history.orders.loading = false;
+        const latest = this.data.orders.find((entry) => entry.id === orderId);
+        if (latest) latest.meeting = meeting;
         this.tell('已确认交接时间与地点。');
       } catch (error: any) {
-        await this.loadRemote().catch(() => undefined);
+        await this.refreshHistory('orders').catch(() => undefined);
         this.tell(error?.response?.data?.message || error.message || '确认交接安排失败。', 'error');
       }
     },
@@ -451,7 +531,7 @@ export const useExchangeStore = defineStore('exchange', {
           [order[index], order[destination]] = [order[destination], order[index]];
           result = await itemApi.arrangeImages(id, rowVersion, order);
         }
-        const updated = await loadServerItem(result, this.remoteCategories);
+        const updated = await loadGallery(result, this.remoteCategories);
         const current = this.data.items.find((item) => item.id === id);
         if (current) Object.assign(current, updated);
         this.tell(offset === undefined ? '照片已删除。' : '照片顺序已更新。');
@@ -463,22 +543,26 @@ export const useExchangeStore = defineStore('exchange', {
     },
     async reply(planId: string, decision: string) {
       try {
-        if (decision === 'accept') await matchApi.accept(planId);
-        else await matchApi.reject(planId);
-        await this.loadRemote();
-        this.tell(decision === 'accept' ? '你的方案确认已送出。' : '你已拒绝方案，系统会重新匹配。');
+        const saved = decision === 'accept' ? await matchApi.accept(planId) : await matchApi.reject(planId);
+        const plan = this.data.plans.find((row) => row.id === planId);
+        if (plan) {
+          const items = new Map(this.data.items.map((item) => [item.id, item]));
+          Object.assign(plan, matchPlan(saved, items, this.actorId));
+        }
+        await this.afterSave(decision === 'accept' ? '你的方案确认已送出。' : '你已拒绝方案，系统会重新匹配。', 'plans');
       } catch (error: any) {
-        await this.loadRemote().catch(() => undefined);
+        await this.refreshHistory('plans').catch(() => undefined);
         this.tell(error?.response?.data?.message || error.message || '回复失败，请刷新方案。', 'error');
       }
     },
     async confirmReceived(orderId: string) {
       try {
-        await orderApi.receive(orderId);
-        await this.loadRemote();
-        this.tell('已记录本人收货状态。');
+        const saved = await orderApi.receive(orderId);
+        const order = this.data.orders.find((row) => row.id === orderId);
+        if (order) Object.assign(order, serverOrder(saved, order, this.actorId), { meeting: order.meeting });
+        await this.afterSave('已记录本人收货状态。', 'orders');
       } catch (error: any) {
-        await this.loadRemote().catch(() => undefined);
+        await this.refreshHistory('orders').catch(() => undefined);
         this.tell(error?.response?.data?.message || error.message || '收货确认失败，请刷新订单。', 'error');
       }
     },
@@ -491,6 +575,7 @@ export const useExchangeStore = defineStore('exchange', {
       serverImageCache.forEach((url) => URL.revokeObjectURL(url));
       serverImageCache.clear();
       this.data = emptyState();
+      this.history = { plans: historyState(), orders: historyState() };
       this.hallIds.clear();
       this.remoteItemsPage = 1;
       this.remoteItemsTotal = 0;
@@ -504,6 +589,7 @@ export const useExchangeStore = defineStore('exchange', {
       this.remoteCategories = [];
       this.remoteItemKeyword = '';
       this.remoteItemCategoryId = '';
+      this.remoteCategoryScope = 'item';
     },
   },
 });

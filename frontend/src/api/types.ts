@@ -43,6 +43,7 @@ export interface PageDto<T> {
 }
 
 export interface CategoryDto {
+  parentId: string | null;
   id: string;
   name: string;
 }

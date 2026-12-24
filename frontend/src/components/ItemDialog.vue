@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
-import { ArrowRight, Check, Close, Picture, Plus } from '@element-plus/icons-vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { ArrowRight, Close, Picture, Plus } from '@element-plus/icons-vue';
 import { list } from '@/api/items';
 import type { ItemDto } from '@/api/types';
-import { userById } from '@/domain/serverAdapter';
+import { categoryTree, normalizeWishes, userById, type Category } from '@/domain/serverAdapter';
 
 const props = defineProps<{
   item: any;
@@ -11,7 +11,7 @@ const props = defineProps<{
   money: (value: number) => string;
   itemAge: (stamp: number) => string;
   category: (id: string) => any;
-  categories: Array<{ id: string; label: string }>;
+  categories: Category[];
   saving: boolean;
 }>();
 const emit = defineEmits(['close', 'save', 'edit', 'addWish', 'move-image', 'delete-image']);
@@ -48,11 +48,16 @@ const draft = reactive({
   wishes: [...item.wishes] as string[],
 });
 
-function toggleWish(id: string) {
+const options = computed(() => categoryTree(props.categories));
+const single = { emitPath: false };
+const multiple = { emitPath: false, multiple: true, checkStrictly: true };
+function updateWishes(value: unknown) {
   error.value = '';
-  const index = draft.wishes.indexOf(id);
-  if (index < 0) draft.wishes.push(id);
-  else draft.wishes.splice(index, 1);
+  const ids = Array.isArray(value) ? value : [];
+  const added = ids.find((id) => !draft.wishes.includes(id));
+  const parent = props.categories.find((c) => c.id === added)?.parentId;
+  // A newly selected leaf narrows a previous whole-group choice.
+  draft.wishes = normalizeWishes(ids.filter((id) => id !== parent), props.categories);
 }
 
 async function selectFiles(event: Event) {
@@ -188,13 +193,10 @@ function submit() {
           >物品名称<el-input v-model="draft.name" name="name" required maxlength="80" placeholder="例如，机械键盘"
         /></label>
         <label
-          >物品类别<el-select v-model="draft.category" aria-label="物品类别"
-            ><el-option
-              v-for="option in categories"
-              :key="option.id"
-              :label="option.label"
-              :value="option.id" /></el-select
-        ></label>
+          >物品类别
+          <el-cascader v-model="draft.category" :options="options" :props="single" filterable clearable
+            aria-label="物品类别" placeholder="选择大类和子类，或输入关键词" />
+        </label>
         <label
           >估值（元）<el-input
             v-model="draft.value"
@@ -210,18 +212,10 @@ function submit() {
       </div>
       <fieldset class="wish-picker">
         <legend>想换的类别（可多选）</legend>
-        <div class="wish-choice-grid">
-          <button
-            v-for="option in categories"
-            :key="option.id"
-            type="button"
-            class="wish-choice"
-            :aria-pressed="draft.wishes.includes(option.id)"
-            @click="toggleWish(option.id)"
-          >
-            <el-icon v-if="draft.wishes.includes(option.id)"><Check /></el-icon>{{ option.label }}
-          </button>
-        </div>
+        <el-cascader :model-value="draft.wishes" :options="options" :props="multiple"
+          filterable clearable :show-all-levels="false" :reserve-keyword="false"
+          aria-label="想换的类别" placeholder="搜索或选择想换的物品" @update:model-value="updateWishes" />
+        <small>勾选大类可接受该类下的所有物品。只想换其中几种时，请勾选子类。</small>
       </fieldset>
       <label
         >物品说明（选填）<el-input
@@ -331,7 +325,6 @@ small,
   line-height: 1.6;
   color: #687365;
 }
-.wish-choice,
 .image-manager-row,
 .image-manager-row button,
 .item-view-wishes,
@@ -340,14 +333,16 @@ small,
 .item-view p {
   font-size: 13px;
 }
-.wish-choice,
 .image-manager-row button {
   min-height: 34px;
 }
-.wish-choice[aria-pressed='true'] {
-  color: #305c39;
-  border-color: #648667;
-  background: #edf5eb;
+.el-cascader {
+  width: 100%;
+  min-width: 0;
+}
+.wish-picker small {
+  display: block;
+  margin-top: 6px;
 }
 .image-manager-row img {
   width: 44px;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCover from '@/components/ItemCover.vue';
 import { computed, ref } from 'vue';
 import {
   ArrowDown,
@@ -23,7 +24,7 @@ const emit = defineEmits([
   'receive',
   'setMeeting',
   'acceptMeeting',
-  'refresh',
+  'refresh', 'load-more-history',
   'hide-record',
   'restore-record',
   'restore-all',
@@ -36,9 +37,6 @@ const handoverCount = computed(() => props.orders.filter((order: any) => order.s
 const completeCount = computed(() => props.orders.filter((order: any) => order.status === 'completed').length);
 function participant(id: string) {
   return userById[id] || { name: '同学', glyph: '?', color: 'slate' };
-}
-function itemFrom(order: any, id: string) {
-  return props.state.items.find((entry: any) => entry.id === id);
 }
 function formattedTime(value: string) {
   return new Date(value).toLocaleString('zh-CN', {
@@ -80,7 +78,7 @@ function formattedTime(value: string) {
     </div>
     <div class="page-stat-row">
       <div class="page-stat-card">
-        <span>我的交换订单</span><strong>{{ orders.length }}</strong
+        <span>已加载的订单</span><strong>{{ orders.length }}</strong
         ><span class="stat-icon stat-teal"
           ><span class="el-icon"><Box /></span
         ></span>
@@ -115,7 +113,7 @@ function formattedTime(value: string) {
             <span
               :class="[
                 'plan-kind',
-                `plan-kind-${state.plans.find((plan: any) => plan.id === order.planId)?.entries.length}`,
+                `plan-kind-${order.entries.length}`,
               ]"
               ><span class="el-icon"><Box /></span>交换订单</span
             >
@@ -131,7 +129,7 @@ function formattedTime(value: string) {
         <div class="order-partner-strip">
           <div class="order-partners">
             <span
-              v-for="entry in state.plans.find((plan: any) => plan.id === order.planId)?.entries"
+              v-for="entry in order.entries"
               :key="entry.owner"
               class="order-partner"
               ><span :class="['avatar', 'avatar-' + participant(entry.owner).color, 'avatar-small']">{{
@@ -144,7 +142,7 @@ function formattedTime(value: string) {
           <div class="handover-counter">
             <span
               >{{ order.receivedCount ?? order.received.length }}/{{
-                order.memberCount ?? state.plans.find((plan: any) => plan.id === order.planId)?.entries.length
+                order.memberCount ?? order.entries.length
               }}
               人已确认收货</span
             ><el-progress
@@ -152,7 +150,7 @@ function formattedTime(value: string) {
                 Math.round(
                   ((order.receivedCount ?? order.received.length) /
                     (order.memberCount ??
-                      state.plans.find((plan: any) => plan.id === order.planId).entries.length)) *
+                      order.entries.length)) *
                     100,
                 )
               "
@@ -164,16 +162,15 @@ function formattedTime(value: string) {
         <div class="order-divider" />
         <div class="order-delivery-cards">
           <div
-            v-for="entry in state.plans.find((plan: any) => plan.id === order.planId)?.entries"
+            v-for="entry in order.entries"
             :key="entry.itemId"
             class="delivery-card"
             :class="{ 'delivery-own': entry.owner === actorId }"
           >
-            <el-image
-              v-if="itemFrom(order, entry.itemId)?.photo"
-              :src="itemFrom(order, entry.itemId)?.photo"
+            <ItemCover
+              v-if="entry.cover"
+              :address="entry.cover"
               :alt="entry.itemName"
-              fit="cover"
               class="delivery-image"
             /><span v-else class="delivery-image photo-placeholder">暂无照片</span>
             <div class="delivery-card-body">
@@ -254,6 +251,11 @@ function formattedTime(value: string) {
           >
         </div>
       </article>
+    </div>
+    <div v-if="!hiddenPanelOpen && state.orders.length < historyTotal" class="history-more">
+      <el-button :loading="historyLoading" @click="emit('load-more-history')">
+        加载更多订单（已加载 {{ state.orders.length }} / {{ historyTotal }}）
+      </el-button>
     </div>
   </section>
 </template>

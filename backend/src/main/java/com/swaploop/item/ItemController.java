@@ -18,9 +18,10 @@ record ItemController(ItemService service) {
     @GetMapping("/items")
     Api<ItemService.Page> items(Principal user, @RequestParam(defaultValue="hall") String scope,
             @RequestParam(required=false) String status, @RequestParam(required=false) String categoryId,
+            @RequestParam(defaultValue="item") String categoryScope,
             @RequestParam(defaultValue="") String keyword, @RequestParam(defaultValue="1") int page,
             @RequestParam(defaultValue="20") int size) {
-        return Api.ok(service.page(Long.parseLong(user.getName()), scope, status, categoryId, keyword, page, size));
+        return Api.ok(service.page(Long.parseLong(user.getName()), scope, status, categoryId, categoryScope, keyword, page, size));
     }
 
     @GetMapping("/items/{id}")

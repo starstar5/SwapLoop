@@ -16,6 +16,8 @@ export const exchangeViewProps = {
   categories: { type: Array as PropType<any[]>, required: true, default: () => [] },
   unreadCount: { type: Number, default: 0 },
   unreadPlans: { type: Number, default: 0 },
+  historyTotal: { type: Number, default: 0 },
+  historyLoading: { type: Boolean, default: false },
   canLoadMoreRemoteItems: { type: Boolean, default: false },
   canLoadMoreRemoteMineItems: { type: Boolean, default: false },
   remoteItemsLoading: { type: Boolean, default: false },

@@ -21,7 +21,7 @@ import { exchangeViewProps } from './props';
 defineOptions({ inheritAttrs: false });
 const props = defineProps(exchangeViewProps);
 
-const emit = defineEmits(['reply', 'tell', 'refresh', 'hide-record', 'restore-record', 'restore-all']);
+const emit = defineEmits(['reply', 'tell', 'refresh', 'load-more-history', 'hide-record', 'restore-record', 'restore-all']);
 const hiddenPanelOpen = ref(false);
 function personalRestoreAll(_kind?: string) {
   emit('restore-all', 'plans');
@@ -34,7 +34,13 @@ const awaiting = computed(
         plan.entries.some((entry: any) => entry.owner === props.actorId && entry.reply === 'pending'),
     ).length,
 );
-const ordersCount = computed(() => props.orders.length);
+const ordersCount = computed(() => props.plans.filter((plan) => plan.status === 'ordered').length);
+function replyLabel(status: string, reply: string) {
+  if (reply === 'accept') return '已同意';
+  if (reply === 'reject') return '已拒绝';
+  if (reply === 'closed') return status === 'expired' ? '方案已过期' : '方案已结束';
+  return reply === 'pending' ? '等待你回复' : '参与方案';
+}
 function canHide(plan: any) {
   if (plan.status === 'pending') return false;
   if (plan.status === 'ordered') {
@@ -87,7 +93,7 @@ function canHide(plan: any) {
     </div>
     <div v-else class="page-stat-row">
       <div class="page-stat-card">
-        <span>与你相关的方案</span><strong>{{ plans.length }}</strong
+        <span>已加载的方案</span><strong>{{ plans.length }}</strong
         ><span class="stat-icon stat-teal"
           ><span class="el-icon"><Connection /></span
         ></span>
@@ -99,7 +105,7 @@ function canHide(plan: any) {
         ></span>
       </div>
       <div class="page-stat-card">
-        <span>已生成的订单</span><strong>{{ ordersCount }}</strong
+        <span>已建单的方案</span><strong>{{ ordersCount }}</strong
         ><span class="stat-icon stat-blue"
           ><span class="el-icon"><Box /></span
         ></span>
@@ -170,19 +176,7 @@ function canHide(plan: any) {
               :class="['participant-name', entry.reply === 'accept' && 'participant-accepted']"
               >{{ entry.ownerName || userById[entry.owner]?.name || '同学'
               }}{{ entry.owner === actorId ? '（我）' : '' }} ·
-              {{
-                entry.reply === 'accept'
-                  ? '已同意'
-                  : entry.reply === 'reject'
-                    ? '已拒绝'
-                    : entry.reply === 'pending' && entry.owner === actorId
-                      ? '等待你回复'
-                      : entry.reply === 'not-disclosed'
-                        ? '参与方案'
-                        : plan.status === 'pending' && entry.reply === 'pending'
-                          ? '待回复'
-                          : ''
-              }}</span
+              {{ replyLabel(plan.status, entry.reply) }}</span
             >
           </div>
           <div v-if="plan.status === 'pending' && plan.myDecision === 'WAITING'" class="plan-response-actions">
@@ -202,6 +196,11 @@ function canHide(plan: any) {
           ></el-button>
         </footer>
       </article>
+    </div>
+    <div v-if="!hiddenPanelOpen && state.plans.length < historyTotal" class="history-more">
+      <el-button :loading="historyLoading" @click="emit('load-more-history')">
+        加载更多方案（已加载 {{ state.plans.length }} / {{ historyTotal }}）
+      </el-button>
     </div>
   </section>
 </template>

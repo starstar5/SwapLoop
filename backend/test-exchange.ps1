@@ -89,11 +89,26 @@ try {
         $login = Invoke-ExchangeApi POST auth/login $null @{username=$name;password=$password}
         $tokens += $login.token
     }
+    $categories = Invoke-ExchangeApi GET categories $tokens[0]
+    $digital = ($categories | Where-Object name -eq '数码电子').id
+    $sports = ($categories | Where-Object name -eq '运动户外').id
+    $basketball = ($categories | Where-Object name -eq '篮球').id
+    Assert-Exchange ($categories.Count -eq 46 -and ($categories | Where-Object id -eq '1').parentId -eq $digital -and
+        ($categories | Where-Object id -eq '3').parentId -eq $sports) 'legacy IDs and hierarchy'
+    Invoke-ExchangeApi POST items $tokens[0] @{title='无效大类';categoryId=$digital;valueCents=50000;wishCategoryIds=@('1')} 400
     foreach ($i in 0..2) {
         $item = Invoke-ExchangeApi POST items $tokens[$i] @{
             title="交换物品$i";categoryId=[string]($i+1);valueCents=50000
-            wishCategoryIds=@([string](($i+1)%3+1))
+            wishCategoryIds=@(if ($i -eq 1) { $sports; $basketball } else { [string](($i+1)%3+1) })
         } 201
+        if ($i -eq 1) {
+            Assert-Exchange ($item.wishCategoryIds.Count -eq 1 -and $item.wishCategoryIds[0] -eq $sports) 'group subsumes leaf'
+            $broad = Invoke-ExchangeApi GET "items?categoryId=$digital" $tokens[0]
+            $wanted = Invoke-ExchangeApi GET "items?categoryScope=wish&categoryId=$basketball" $tokens[0]
+            $exact = Invoke-ExchangeApi GET 'items?categoryScope=wish&categoryId=1' $tokens[0]
+            Assert-Exchange ($broad.total -eq 2 -and $wanted.total -eq 1 -and $exact.total -eq 0) 'item and wish scope'
+            Write-Output 'PASS category hierarchy, exact and group filters'
+        }
         $items += $item.id
     }
     $plan = Wait-ExchangePlan $tokens[0]
@@ -193,7 +208,7 @@ try {
     Write-Output 'PASS F16 cover sorting and deletion'
 
     $other = Invoke-ExchangeApi POST items $tokens[1] @{
-        title='推荐测试';categoryId='2';valueCents=103500;wishCategoryIds=@('1')
+        title='推荐测试';categoryId='2';valueCents=103500;wishCategoryIds=@($digital)
     } 201
     $suggest = "agent/recommendations?itemId=$($listing.id)"
     Invoke-ExchangeApi GET $suggest $tokens[3] $null 403
@@ -239,6 +254,25 @@ try {
     Assert-Exchange ($history.total -eq 1 -and $history.records[0].id -eq $done.id -and
         $again.completedAt -eq $done.completedAt -and $again.receivedCount -eq 3) 'persistence and completed replay'
     Write-Output 'PASS persistence after recreating both services'
+
+    $mouse = ($categories | Where-Object name -eq '鼠标').id
+    $textbook = ($categories | Where-Object name -eq '教材').id
+    $book = ($categories | Where-Object name -eq '课外书').id
+    $study = ($categories | Where-Object name -eq '学习用品').id
+    $a = Invoke-ExchangeApi POST items $tokens[2] @{
+        title='无线鼠标';categoryId=$mouse;valueCents=6000;wishCategoryIds=@($textbook)
+    } 201
+    $b = Invoke-ExchangeApi POST items $tokens[3] @{
+        title='校园小说';categoryId=$book;valueCents=6000;wishCategoryIds=@($digital)
+    } 201
+    $precise = Invoke-ExchangeApi GET "agent/recommendations?itemId=$($a.id)" $tokens[2]
+    Assert-Exchange ($precise.filters.eligible -eq 0 -and $precise.suggestions[0].categoryId -eq $book) 'exact sibling excluded'
+    $null = Invoke-ExchangeApi PATCH "items/$($a.id)" $tokens[2] @{
+        rowVersion=$a.rowVersion;wishCategoryIds=@($study)
+    }
+    $groupPair = Wait-ExchangePlan $tokens[2]
+    Assert-Exchange ($groupPair.memberCount -eq 2 -and $groupPair.transfers.itemId -contains $b.id) 'two group wishes'
+    Write-Output 'PASS new leaf categories, precise sibling exclusion, recommendation and group matching'
 } finally {
     try {
         if ($photo -and (Test-Path -LiteralPath $photo)) { Remove-Item -LiteralPath $photo }

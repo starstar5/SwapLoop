@@ -36,12 +36,25 @@ public class ExchangeService {
     public Pool snapshot() {
         Map<Long, Stock> stock = db.available().stream().collect(Collectors.toMap(Stock::id, s -> s));
         if (stock.isEmpty()) return new Pool(Map.of(), List.of(), Set.of());
+        var groups = categoryGroups();
         var wishes = db.wishes().stream().collect(Collectors.groupingBy(Wish::itemId,
                 Collectors.mapping(Wish::categoryId, Collectors.toSet())));
         var offers = stock.values().stream().map(s -> new Offer(s.id(), s.ownerId(), s.categoryId(),
-                s.valueCents(), wishes.getOrDefault(s.id(), Set.of()), s.listedAt().toInstant(ZoneOffset.UTC),
+                s.valueCents(), expand(wishes.getOrDefault(s.id(), Set.of()), groups), s.listedAt().toInstant(ZoneOffset.UTC),
                 s.contentVersion())).toList();
         return new Pool(Map.copyOf(stock), offers, stock.size() < 2 ? Set.of() : Set.copyOf(db.used()));
+    }
+
+    private Map<Long, Set<Long>> categoryGroups() {
+        return db.categoryLinks().stream().collect(Collectors.groupingBy(CategoryLink::parentId,
+                Collectors.mapping(CategoryLink::childId, Collectors.toSet())));
+    }
+
+    // Exact wishes stay exact. Matching, recommendations and the locked recheck use the same leaf IDs.
+    private static Set<Long> expand(Collection<Long> wishes, Map<Long, Set<Long>> groups) {
+        var leaves = new HashSet<Long>();
+        for (Long wish : wishes) leaves.addAll(groups.getOrDefault(wish, Set.of(wish)));
+        return Set.copyOf(leaves);
     }
 
     private static int elapsed(long start) {
@@ -57,12 +70,13 @@ public class ExchangeService {
             var offer = cycle.get(i);
             check(pool.offers().contains(offer) && MatchPolicy.wants(offer, cycle.get((i+1) % cycle.size())));
         }
+        var groups = categoryGroups();
         // Lock in numeric order, independent of the exchange direction.
         var sorted = cycle.stream().sorted(Comparator.comparingLong(Offer::id)).toList();
         for (Offer offer : sorted) {
             var item = db.lockItem(offer.id());
             if (item == null || !item.equals(pool.stock().get(offer.id()))
-                    || !Set.copyOf(db.lockWishes(offer.id())).equals(offer.wishes())) {
+                    || !expand(db.lockWishes(offer.id()), groups).equals(offer.wishes())) {
                 throw new StaleCandidate();
             }
         }

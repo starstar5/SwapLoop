@@ -9,6 +9,7 @@ export interface ItemQuery {
   scope?: 'hall' | 'mine';
   keyword?: string;
   categoryId?: string;
+  categoryScope?: 'item' | 'wish';
   status?: 'AVAILABLE' | 'OFF_SHELF' | 'LOCKED' | 'EXCHANGED';
   page?: number;
   size?: number;

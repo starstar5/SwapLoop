@@ -6,12 +6,12 @@ import org.apache.ibatis.annotations.*;
 
 @Mapper
 interface ItemMapper {
-    record Category(String id, String name) {}
+    record Category(String id, String name, String parentId) {}
     record Row(long id, long ownerId, String ownerNickname, String title, String description,
                long categoryId, int valueCents, String status, long rowVersion, LocalDateTime listedAt) {}
     record Wish(long itemId, long categoryId) {}
     record Image(long itemId, long id) {}
-    record Filter(Long owner, String status, String keyword, Long category) {}
+    record Filter(Long owner, String status, String keyword, Long category, boolean wish) {}
 
     String SELECT = """
             SELECT i.id,i.owner_id,u.nickname AS owner_nickname,i.title,i.description,
@@ -21,11 +21,22 @@ interface ItemMapper {
     String FILTER = """
             WHERE (#{f.owner} IS NULL OR i.owner_id=#{f.owner})
               AND (#{f.status} IS NULL OR i.status=#{f.status})
-              AND (#{f.category} IS NULL OR i.category_id=#{f.category})
+              AND (#{f.category} IS NULL
+                OR (#{f.wish}=FALSE AND (i.category_id=#{f.category} OR EXISTS (
+                    SELECT 1 FROM category_link c WHERE c.child_id=i.category_id AND c.parent_id=#{f.category})))
+                OR (#{f.wish}=TRUE AND EXISTS (
+                    SELECT 1 FROM wishlist w WHERE w.item_id=i.id AND (w.category_id=#{f.category}
+                    OR EXISTS (SELECT 1 FROM category_link c WHERE
+                        (c.child_id=w.category_id AND c.parent_id=#{f.category})
+                        OR (c.parent_id=w.category_id AND c.child_id=#{f.category}))))))
               AND LOCATE(#{f.keyword},i.title)>0
             """;
 
-    @Select("SELECT id,name FROM item_category ORDER BY sort_order,id")
+    @Select("""
+            SELECT c.id,c.name,l.parent_id FROM item_category c
+            LEFT JOIN category_link l ON l.child_id=c.id
+            ORDER BY c.sort_order,c.id
+            """)
     List<Category> categories();
 
     @Select(SELECT + "WHERE i.id=#{id}")
