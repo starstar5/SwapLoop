@@ -1,27 +1,12 @@
 # 易物圈 SwapLoop
 
-[后端开发计划](docs/后端开发计划.md) · [接口约定](docs/接口设计.md) · [数据模型](docs/数据库设计.md)
+SwapLoop 是校园闲置物品交换平台。发布物品时选择具体子类和估值，心愿可以选整个大类，也可以精确到子类。系统先找双人互换，再尝试三人循环，每位参与者的估值差上限为 10%。全员同意后生成订单，参与者可以约定交接地点与时间，分别确认收货。
 
-[后端审查与回归](docs/后端审查与回归.md) · [OpenAPI 导入文件](docs/openapi.json) · [UML 类图和时序图](docs/uml/README.md)
+## Docker 快速启动
 
-已实现账号 A01–A03、类别与物品 I01–I05、图片上传与读取 I06–I07、自动匹配与方案 M01–M04、订单与收货 O01–O03、决策解释与统计 L01–L03 和 [F10 离线评估](docs/匹配效果评估.md)。Docker Compose 包含后端与 MySQL。前端容器尚未接入。
+在仓库根目录使用 Docker Desktop（Linux 容器）和 PowerShell 7。Compose 会在容器内构建 Vue 前端和 Spring Boot 后端，宿主机只需安装 Docker，无需另装 Node.js、Java 或 MySQL。
 
-## Docker 启动
-
-**已有数据卷请先运行升级脚本，补齐两级分类。** 新建环境直接执行下方启动步骤。已有库不会自动重放初始化脚本，先确保原来的 db 容器在运行。若已停止，可先执行 `docker compose up -d db` 并等待 MySQL 接受连接。此时缺少新表会导致健康检查暂时失败。
-
-```powershell
-./database/upgrade.ps1
-docker compose up -d --build --wait
-```
-
-脚本在 database/backups 下创建独立 SQL 备份，再补齐决策快照和交接等表，并执行[演示数据中文修复](database/migrations/003_demo_utf8.sql)。修复只更新编号匹配且内容与已知乱码逐字节相同的演示昵称、类别、物品标题、方案快照和日志原因，可以重复执行。确认脚本打印 snapshots 和 logs 的数量后再启动新版服务。备份目录已被 Git 忽略，备份中含用户数据和密码散列，请限制访问。已有图片保存在 uploads 卷中，SQL 备份不含图片。
-
-[分类迁移](database/migrations/004_categories.sql) 按名称补充 8 个大类和 38 个子类，保留键盘、耳机、球拍的原编号。重复执行不会重复插入。物品选择具体子类，心愿可选整类或多个子类。升级后刷新浏览器获取新字典。
-
-### 新建环境
-
-在仓库根目录使用 Docker Desktop 和 PowerShell 7。第一次部署到新环境时生成独立密码和签名密钥。已有 .env 会保留，若使用 .env.example 自行配置，请填完三个空值，JWT_SECRET 至少 32 字节。
+**已有旧数据库且还没升级到两级分类时，请先看下方的旧库升级步骤。** 新环境和已升级的环境可直接运行以下命令。首次构建需要联网获取基础镜像和依赖。
 
 ```powershell
 if (!(Test-Path .env)) {
@@ -36,11 +21,84 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-在 Docker Desktop 中查看项目 `swaploop`。后端默认地址为 `http://127.0.0.1:8080/api`，端口可用 BACKEND_PORT 修改。数据库仅通过内部网络 db:3306 访问。未登录请求 `GET /api/auth/me` 应返回 401。这里只提供 API，前端本地开发可通过 Vite 代理访问。
+打开 [易物圈首页](http://127.0.0.1/)。首次空库会创建演示数据，可以注册账号，或使用下方演示账号。本地演示密码为 `SwapDemo2026!`，请勿将演示环境暴露到公网。
 
-首次空卷启动自动执行建表和演示脚本。日常停机使用 `docker compose stop`，再次启动用 `docker compose start`。重建容器保留 mysql_data 和 uploads 卷。请保管本地 .env，修改其中的密码不会同步更改已有数据库账号。不要将演示环境直接暴露到公网。
+| 账号 | 昵称 | 初始物品 |
+| --- | --- | --- |
+| zhang01 | 小张 | 机械键盘 |
+| li02 | 小李 | 蓝牙耳机 |
+| wang03 | 小王 | 羽毛球拍 |
+| chen04 | 小陈 | 暂无 |
+
+前三件物品最初锁定在方案 101，物品大厅可能为空。登录后可在「我的方案」查看。方案过期后物品会释放。
+
+### 服务与端口
+
+| Compose 服务 | 用途 | 默认入口 |
+| --- | --- | --- |
+| frontend | Node 22 和 pnpm 构建，Nginx 提供静态文件及 API 代理 | [http://127.0.0.1/](http://127.0.0.1/) |
+| backend | Spring Boot 处理账号、物品、匹配、订单和通知 | `http://127.0.0.1:8080/api` |
+| db | MySQL 8.4 | 仅容器网络内的 `db:3306` |
+
+前端通过同源 `/api/` 访问 `backend:8080`，支持直接打开或刷新 `/market`、`/plans`、`/orders` 和 `/decisions`。如果端口被占用，在根目录 `.env` 修改 `WEB_PORT` 或 `BACKEND_PORT`，再运行 `docker compose up -d --wait`。例如 `WEB_PORT=8088` 时访问 `http://127.0.0.1:8088/`。修改后端宿主机端口不影响容器内代理。
+
+### 常用命令
+
+| 操作 | 在仓库根目录执行 |
+| --- | --- |
+| 停止服务并保留容器和数据 | `docker compose stop` |
+| 再次启动并等待健康检查 | `docker compose up -d --wait` |
+| 修改前端后重新构建并启动 | `docker compose up -d --build --wait frontend` |
+| 查看最近的日志 | `docker compose logs --tail 80 frontend backend db` |
+| 前端本地热更新，只启动后端和数据库 | `docker compose up -d --build --wait backend`，再按[前端开发说明](frontend/README.md)启动 Vite |
+
+数据库和图片分别保存在 `mysql_data` 和 `uploads` 卷。请保留 `.env`，已有库的密码不会随文件修改自动更新。**不要用 `docker compose down -v` 日常停机，该命令会删除项目数据卷。**
+
+### Node 镜像下载受阻时
+
+如果本机已有 Node.js 22、Corepack 和 Nginx 镜像，可在宿主机编译前端，再用同一份 Nginx 配置打包。以下命令从仓库根目录执行，适用于 PowerShell 7。已有当前版本的 `frontend/dist` 和后端镜像时，只需执行最后两行。
+
+```powershell
+docker compose build backend
+Set-Location frontend
+corepack pnpm@10.7.1 install --frozen-lockfile && corepack pnpm@10.7.1 build
+Set-Location ..
+docker build --target prebuilt -t swaploop-frontend:local ./frontend
+docker compose up -d --no-build --wait
+```
+
+### 旧库升级
+
+旧卷不会自动重放初始化脚本。先确认 `.env` 沿用原有凭据，启动数据库并等待 MySQL 可连接。缺少旧版表时健康检查可能暂时失败。
+
+```powershell
+docker compose up -d db
+docker compose logs --tail 20 db
+# 等待日志出现 ready for connections，再执行升级
+./database/upgrade.ps1
+docker compose up -d --build --wait
+```
+
+升级脚本先将数据库备份到 Git 忽略的 `database/backups/`，再补齐决策、资料、交接和通知表，执行[演示数据乱码修复](database/migrations/003_demo_utf8.sql)及[两级分类迁移](database/migrations/004_categories.sql)。8 个大类和 38 个子类保留了键盘、耳机、球拍的原编号。SQL 备份含用户数据和密码散列，请限制访问并另行备份图片卷。
+
+## 开发文档
+
+[后端开发计划](docs/后端开发计划.md) · [接口约定](docs/接口设计.md) · [数据模型](docs/数据库设计.md)
+
+[后端审查与回归](docs/后端审查与回归.md) · [OpenAPI 导入文件](docs/openapi.json) · [UML 类图和时序图](docs/uml/README.md)
 
 ## 运行测试
+
+**三容器联调**　在仓库根目录执行以下命令。测试会在随机端口创建独立项目，检查首页、前端路由和脚本资源，再经 Nginx 验证登录、图片上传、分类匹配、三人交换和重建后的数据持久化，最后清理临时容器及临时卷。
+
+```powershell
+docker compose build backend frontend
+./backend/test-exchange.ps1 -WithFrontend
+```
+
+只验证后端时可以省略 `-WithFrontend`。前端单元测试见[前端说明](frontend/README.md)。
+
+### 后端测试
 
 使用 JDK 17。Windows PowerShell 在仓库根目录执行以下命令。首次使用 Wrapper 需要联网下载 Maven 和依赖，已有 Maven 3.9 可直接用 `mvn test`。
 
@@ -52,8 +110,6 @@ Set-Location backend
 默认测试从 backend 相对路径读取 SQL 和 docs/openapi.json，使用独立 H2 内存库和测试密钥。ApiTest 检查认证、物品、请求边界和文档路由。CycleMatcherTest 检查金额边界、物主排除、三人方向、替补和排序。MatchApiTest 检查方案、日志、事务和并发。ScanTest 主动模拟单个到期方案失败，验证后续任务继续运行。
 
 Docker Desktop 启动后，在 backend 目录用 PowerShell 7 执行 `./test-mysql.ps1`。脚本创建临时 MySQL 8.4 容器，仅映射到本机随机端口，运行 MatchApiTest 后停止并移除容器。测试会建表并插入数据，MATCH_TEST_* 仅供测试脚本使用。
-
-完整 HTTP 回归在根目录先运行 `docker compose build backend`，再运行 `./backend/test-exchange.ps1`。脚本使用本地镜像新建随机项目、独立数据卷和随机端口。注册四个用户，三人发布并交换，第四人验证访问限制。脚本重建测试容器后检查订单和收货进度，最后仅清理该临时项目及其卷。
 
 ## F09 物品图片
 
@@ -83,7 +139,7 @@ $updated.imageUrls
 3. 采纳后通过 `/api/agent/logs?planId={新方案编号}&ruleCode=R02` 检查 decision。pairCount 为 1，tripleCount 为 null，maxGapPct 为 10。可通过旧 WAIT 记录对比调整前后的依据。
 4. 用 `/api/agent/stats` 读取图表数据。关注 coveragePct 和 orderCompletionPct 的不同含义。没有已建订单时，后者返回 null。
 
-## 本机联调
+## 不使用 Docker 时的本机联调
 
 1. 准备 MySQL 8.4 空库 swaploop 和仅有该库业务读写权限的 swaploop 用户。用有建表权限的账号在仓库根目录运行 `mysql --default-character-set=utf8mb4 -u root -p swaploop`，在客户端执行以下语句。
 
@@ -121,7 +177,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String($key)
 
 默认方案有效期 86400 秒，扫描间隔 30000 毫秒。可用 Spring Boot 参数 `--swaploop.plan-ttl-seconds=60 --swaploop.scan-ms=5000` 缩短演示周期。有效期设置只影响新建方案，演示方案 101 的截止时间由种子 SQL 写入。
 
-## 本轮验证
+## 历史验证记录
 
 2026-12-23 使用 Docker Compose 5.5.1 和 MySQL 8.4.13 在临时项目中执行 `backend/test-exchange.ps1`。通过 HTTP 注册并登录四个账号，物品 14、15、16 形成方案 102，全员同意生成订单 1。非成员读取和收货均返回 403。前两人重复收货未多计，第三人确认后进度为 3/3、物品全部已交换。保留卷重建数据库和后端后，订单编号、完成时间和收货数保持一致。临时数据已清理，编号仅用于本次测试记录。
 
@@ -131,6 +187,6 @@ JDK 17、Maven 3.9.15 下执行 `mvn -o -B -ntp test`，26 项通过。其中 9 
 
 ## F14–F17 升级与联调
 
-新增资料、线下安排和通知表，已有库先备份，再执行 database/migrations/002_social.sql，新环境由 Compose 自动初始化。扩展接口见接口设计第 9 节。消息采用前端定时请求补齐及拉取，不需要额外消息服务。资料首版提供昵称和简介，未提供头像上传。线下安排确认不作为旧订单收货的强制门槛。
+资料、线下安排和通知表由 Compose 在新库中自动初始化，已有库按上方旧库升级步骤处理。扩展接口见接口设计第 9 节。消息采用前端定时请求补齐及拉取，不需要额外消息服务。资料首版提供昵称和简介，未提供头像上传。线下安排确认不作为旧订单收货的强制门槛。
 
 F14–F17 响应已统一为 camelCase、字符串 ID 与 UTC 日期。升级客户端时请按接口设计第 9 节调整字段名。扩展 UML 见图集 08–10。

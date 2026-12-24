@@ -1,8 +1,10 @@
 #Requires -Version 7.0
 # Full HTTP regression against a fresh Compose project. Requires the local backend image.
+param([switch]$WithFrontend)
 $ErrorActionPreference = 'Stop'
 $project = 'swaploop-e2e-' + [guid]::NewGuid().ToString('N')
 $oldPort = $env:BACKEND_PORT
+$oldWebPort = $env:WEB_PORT
 $oldSecrets = @{}
 foreach ($key in 'MYSQL_PASSWORD','MYSQL_ROOT_PASSWORD','JWT_SECRET') {
     $oldSecrets[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -15,8 +17,21 @@ function Invoke-ProjectCompose {
 }
 
 function Start-TestExchange {
-    Invoke-ProjectCompose up -d --no-build --wait --wait-timeout 180
-    $address = Invoke-ProjectCompose port backend 8080
+    if ($WithFrontend) {
+        Invoke-ProjectCompose up -d --no-build --wait --wait-timeout 180 frontend
+        $address = Invoke-ProjectCompose port frontend 80
+        $homePage = Invoke-WebRequest -NoProxy -Uri "http://$address/"
+        $route = Invoke-WebRequest -NoProxy -Uri "http://$address/plans"
+        Assert-Exchange ($route.Content -eq $homePage.Content) 'SPA route fallback'
+        $entry = [regex]::Match($homePage.Content, 'src="(/assets/[^"]+\.js)"').Groups[1].Value
+        Assert-Exchange ($entry.Length -gt 0) 'bundled JavaScript reference'
+        $bundle = Invoke-WebRequest -NoProxy -Uri "http://$address$entry"
+        Assert-Exchange ($bundle.Headers['Content-Type'] -match 'javascript') 'JavaScript asset'
+        Write-Output 'PASS frontend HTML, direct route and JavaScript'
+    } else {
+        Invoke-ProjectCompose up -d --no-build --wait --wait-timeout 180 backend
+        $address = Invoke-ProjectCompose port backend 8080
+    }
     $script:base = "http://$address/api"
 }
 
@@ -70,6 +85,7 @@ function Assert-TestPhoto($path, $token, $expected) {
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
     $env:BACKEND_PORT = '0'
+    $env:WEB_PORT = '0'
     foreach ($key in $oldSecrets.Keys) {
         [Environment]::SetEnvironmentVariable($key, [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)), 'Process')
     }
@@ -280,6 +296,7 @@ try {
         Invoke-ProjectCompose down --volumes
     } finally {
         $env:BACKEND_PORT = $oldPort
+        $env:WEB_PORT = $oldWebPort
         foreach ($key in $oldSecrets.Keys) {
             [Environment]::SetEnvironmentVariable($key, $oldSecrets[$key], 'Process')
         }
