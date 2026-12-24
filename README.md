@@ -8,14 +8,14 @@
 
 ## Docker 启动
 
-**已有 F01–F10 数据卷的环境请先升级。** 新建环境直接执行下方启动步骤。已有库不会自动重放初始化脚本，先确保原来的 db 容器在运行。若已停止，可先执行 `docker compose up -d db` 并等待 MySQL 接受连接。此时缺少新表会导致健康检查暂时失败。
+**已有 F01–F10 数据卷或演示数据出现中文乱码时，请先升级。** 新建环境直接执行下方启动步骤。已有库不会自动重放初始化脚本，先确保原来的 db 容器在运行。若已停止，可先执行 `docker compose up -d db` 并等待 MySQL 接受连接。此时缺少新表会导致健康检查暂时失败。
 
 ```powershell
 ./database/upgrade.ps1
 docker compose up -d --build --wait
 ```
 
-脚本在 database/backups 下创建独立 SQL 备份，再执行 [001_agent_decision.sql](database/migrations/001_agent_decision.sql)，只新增决策快照表，不修改历史记录。确认脚本打印 snapshots 和 logs 的数量后再启动新版服务。备份目录已被 Git 忽略，备份中含用户数据和密码散列，请限制访问。已有图片保存在 uploads 卷中，SQL 备份不含图片。
+脚本在 database/backups 下创建独立 SQL 备份，再补齐决策快照和交接等表，并执行[演示数据中文修复](database/migrations/003_demo_utf8.sql)。修复只更新编号匹配且内容与已知乱码逐字节相同的演示昵称、类别、物品标题、方案快照和日志原因，可以重复执行。确认脚本打印 snapshots 和 logs 的数量后再启动新版服务。备份目录已被 Git 忽略，备份中含用户数据和密码散列，请限制访问。已有图片保存在 uploads 卷中，SQL 备份不含图片。
 
 ### 新建环境
 

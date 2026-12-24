@@ -1,4 +1,5 @@
 -- Local demos only. Run once on empty tables with a UTC session.
+/*! SET NAMES utf8mb4 */;
 /*! START TRANSACTION */;
 INSERT INTO sys_user(id, username, nickname, password_hash) VALUES
 (1,'zhang01','小张','$2a$10$x4HmCfKa0TbFdY8uT5Lqg.UDpr6XZdrF9z4lsnXIn4dV5wP8qmaIm'),

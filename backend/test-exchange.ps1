@@ -74,6 +74,12 @@ try {
         [Environment]::SetEnvironmentVariable($key, [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)), 'Process')
     }
     Start-TestExchange
+    $demo = Invoke-ExchangeApi POST auth/login $null @{username='zhang01';password='SwapDemo2026!'}
+    $seedPlan = Invoke-ExchangeApi GET 'matches/101' $demo.token
+    $keyboard = $seedPlan.transfers | Where-Object itemId -eq '11'
+    Assert-Exchange ($demo.user.nickname -ceq '小张' -and $keyboard.itemName -ceq '机械键盘' -and
+        $keyboard.fromUser -ceq '小张' -and $keyboard.toUser -ceq '小王') 'UTF-8 demo login and transfers'
+    Write-Output 'PASS UTF-8 demo login and transfers'
     $tokens = @()
     $items = @()
     $password = [guid]::NewGuid().ToString('N')
