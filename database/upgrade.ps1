@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-# Add the F11 snapshot table to an existing SwapLoop Compose database.
+# Back up the existing Compose database before applying repeatable migrations.
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
@@ -10,7 +10,7 @@ try {
         throw "Backup failed. No migration applied."
     }
     Write-Output "Database backup: $backup"
-    foreach ($migration in '001_agent_decision.sql','002_social.sql') {
+    foreach ($migration in '001_agent_decision.sql','002_social.sql','003_demo_utf8.sql') {
         Get-Content -LiteralPath ("database/migrations/" + $migration) -Raw -Encoding utf8 |
             docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --default-character-set=utf8mb4 -u"$MYSQL_USER" "$MYSQL_DATABASE"'
         if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
