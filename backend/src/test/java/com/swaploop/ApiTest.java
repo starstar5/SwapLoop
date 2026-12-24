@@ -18,8 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:api;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
     "spring.datasource.username=sa", "spring.datasource.password=",
-    "spring.sql.init.mode=always", "spring.sql.init.schema-locations=file:../database/schema.sql,file:../database/migrations/001_agent_decision.sql,file:../database/migrations/002_social.sql",
-    "spring.sql.init.data-locations=file:../database/demo.sql",
+    "spring.sql.init.encoding=UTF-8", "spring.sql.init.mode=always", "spring.sql.init.schema-locations=file:../database/schema.sql,file:../database/migrations/001_agent_decision.sql,file:../database/migrations/002_social.sql",
+    "spring.sql.init.data-locations=file:../database/demo.sql,file:../database/migrations/004_categories.sql",
     "JWT_SECRET=only-for-local-tests-00000000000000000000"
 })
 @AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
@@ -125,7 +125,17 @@ class ApiTest {
         var mine = call(get("/api/items?scope=mine&status=LOCKED"), zhang, null, 200);
         assertThat(mine.at("/data/records/0/id").textValue()).isEqualTo("11");
         call(get("/api/items?status=LOCKED"), zhang, null, 400);
-        assertThat(call(get("/api/categories"), zhang, null, 200).get("data").size()).isEqualTo(3);
+        var categories = call(get("/api/categories"), zhang, null, 200).get("data");
+        assertThat(categories.size()).isEqualTo(46);
+        String electronics = db.queryForObject("SELECT id FROM item_category WHERE name='数码电子'", String.class);
+        String sports = db.queryForObject("SELECT id FROM item_category WHERE name='运动户外'", String.class);
+        assertThat(call(get("/api/items?scope=mine&categoryId=" + electronics), zhang, null, 200)
+                .at("/data/records/0/id").asText()).isEqualTo("11");
+        assertThat(call(get("/api/items?scope=mine&categoryScope=wish&categoryId=" + electronics), zhang, null, 200)
+                .at("/data/total").asInt()).isOne();
+        assertThat(call(get("/api/items?scope=mine&categoryScope=wish&categoryId=" + sports), zhang, null, 200)
+                .at("/data/total").asInt()).isZero();
+        call(get("/api/items?categoryScope=invalid"), zhang, null, 400);
     }
 
     @Test

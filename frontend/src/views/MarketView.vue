@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ItemCover from '@/components/ItemCover.vue';
 import { computed } from 'vue';
 import {
   ArrowRight,
@@ -37,6 +38,9 @@ const emit = defineEmits([
   'loadMore',
 ]);
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+const groups = computed(() => props.categories.filter((c) => !c.parentId));
+const activeGroup = computed(() => props.category(props.selectedCategory).parentId || props.selectedCategory);
+const children = computed(() => props.categories.filter((c) => c.parentId === activeGroup.value));
 const awaitingHandover = computed(() => props.orders.filter((order) => order.status === 'handover').length);
 const activeFilters = computed(() =>
   [
@@ -158,11 +162,11 @@ function loadMore() {
       >
         {{ categoryScope === 'item' ? '全部物品类别' : '全部心愿类别' }}</button
       ><button
-        v-for="cat in categories"
+        v-for="cat in groups"
         :key="cat.id"
         type="button"
-        :class="['category-chip', selectedCategory === cat.id && 'category-selected']"
-        :aria-pressed="selectedCategory === cat.id"
+        :class="['category-chip', activeGroup === cat.id && 'category-selected']"
+        :aria-pressed="activeGroup === cat.id"
         @click="update('selectedCategory', selectedCategory === cat.id ? 'all' : cat.id)"
       >
         {{ cat.label }}</button
@@ -173,6 +177,14 @@ function loadMore() {
         @click="update('categoryScope', categoryScope === 'wish' ? 'item' : 'wish')"
       >
         <span class="el-icon"><Filter /></span>{{ categoryScope === 'wish' ? '按物品类别' : '按心愿筛选' }}
+      </button>
+    </div>
+    <div v-if="children.length" class="category-row category-children" role="group" aria-label="子类筛选">
+      <button v-for="option in [{ id: activeGroup, label: '全部' + category(activeGroup).label }, ...children]"
+        :key="option.id" type="button" class="category-chip"
+        :class="{ 'category-selected': selectedCategory === option.id }"
+        :aria-pressed="selectedCategory === option.id" @click="update('selectedCategory', option.id)">
+        {{ option.label }}
       </button>
     </div>
     <div class="results-toolbar" aria-live="polite">
@@ -200,7 +212,7 @@ function loadMore() {
           @click="$emit('openItem', item)"
         >
           <div :class="['item-image', 'item-image-' + itemColor(item)]">
-            <img v-if="item.photo" :src="item.photo" :alt="item.name" /><span
+            <ItemCover v-if="item.imageUrls[0]" :address="item.imageUrls[0]" :alt="item.name" /><span
               v-else
               class="photo-placeholder item-card-placeholder"
               ><span class="el-icon"><Picture /></span><span>暂无照片</span></span

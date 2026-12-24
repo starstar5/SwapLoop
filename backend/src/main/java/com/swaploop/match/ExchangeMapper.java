@@ -8,6 +8,11 @@ import org.apache.ibatis.annotations.*;
 interface ExchangeMapper {
     record Stock(long id, long ownerId, String title, long categoryId, int valueCents,
                  LocalDateTime listedAt, int contentVersion, long rowVersion, String status) {}
+    record CategoryLink(long parentId, long childId) {}
+
+    @Select("SELECT parent_id,child_id FROM category_link")
+    List<CategoryLink> categoryLinks();
+
     record Wish(long itemId, long categoryId) {}
     record Plan(long id, String status, int memberCount, LocalDateTime expiresAt) {}
     record Member(long userId, long giveItemId, String decision) {}

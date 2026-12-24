@@ -41,14 +41,15 @@ public class ItemService {
         return db.categories();
     }
 
-    Page page(long uid, String scope, String status, String category, String keyword, int page, int size) {
+    Page page(long uid, String scope, String status, String category, String categoryScope, String keyword, int page, int size) {
         boolean hall = scope.equals("hall");
         require(hall || scope.equals("mine"));
         require(page >= 1 && size >= 1 && size <= 100 && keyword.strip().length() <= 80);
         require(status == null || EDITABLE.contains(status) || Set.of("LOCKED","EXCHANGED").contains(status));
         require(!hall || status == null || status.equals("AVAILABLE"));
+        require(Set.of("item", "wish").contains(categoryScope));
         Filter filter = new Filter(hall ? null : uid, hall ? "AVAILABLE" : status,
-                keyword.strip(), category == null ? null : id(category));
+                keyword.strip(), category == null ? null : id(category), categoryScope.equals("wish"));
         var rows = db.page(filter, size, (page - 1L) * size);
         return new Page(views(rows), db.count(filter), page, size);
     }
@@ -92,8 +93,11 @@ public class ItemService {
         int value = cents.isMissingNode() ? old.value() : cents.intValue();
         require(value >= 1 && value <= 100000000);
         long category = create || body.has("categoryId") ? id(body.path("categoryId").textValue()) : old.category();
-        var valid = db.categories().stream().map(c -> id(c.id())).collect(Collectors.toSet());
-        require(valid.contains(category));
+        var categories = db.categories();
+        var valid = categories.stream().map(c -> id(c.id())).collect(Collectors.toSet());
+        var parents = categories.stream().filter(c -> c.parentId() != null)
+                .collect(Collectors.toMap(c -> id(c.id()), c -> id(c.parentId())));
+        require(valid.contains(category) && !parents.containsValue(category));
         List<Long> wishes;
         if (create || body.has("wishCategoryIds")) {
             var ids = body.path("wishCategoryIds");
@@ -103,6 +107,7 @@ public class ItemService {
                 long wish = id(node.textValue());
                 require(valid.contains(wish) && selected.add(wish));
             }
+            selected.removeIf(child -> parents.containsKey(child) && selected.contains(parents.get(child)));
             wishes = List.copyOf(selected);
         } else {
             wishes = old.wishes();

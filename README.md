@@ -8,7 +8,7 @@
 
 ## Docker 启动
 
-**已有 F01–F10 数据卷或演示数据出现中文乱码时，请先升级。** 新建环境直接执行下方启动步骤。已有库不会自动重放初始化脚本，先确保原来的 db 容器在运行。若已停止，可先执行 `docker compose up -d db` 并等待 MySQL 接受连接。此时缺少新表会导致健康检查暂时失败。
+**已有数据卷请先运行升级脚本，补齐两级分类。** 新建环境直接执行下方启动步骤。已有库不会自动重放初始化脚本，先确保原来的 db 容器在运行。若已停止，可先执行 `docker compose up -d db` 并等待 MySQL 接受连接。此时缺少新表会导致健康检查暂时失败。
 
 ```powershell
 ./database/upgrade.ps1
@@ -16,6 +16,8 @@ docker compose up -d --build --wait
 ```
 
 脚本在 database/backups 下创建独立 SQL 备份，再补齐决策快照和交接等表，并执行[演示数据中文修复](database/migrations/003_demo_utf8.sql)。修复只更新编号匹配且内容与已知乱码逐字节相同的演示昵称、类别、物品标题、方案快照和日志原因，可以重复执行。确认脚本打印 snapshots 和 logs 的数量后再启动新版服务。备份目录已被 Git 忽略，备份中含用户数据和密码散列，请限制访问。已有图片保存在 uploads 卷中，SQL 备份不含图片。
+
+[分类迁移](database/migrations/004_categories.sql) 按名称补充 8 个大类和 38 个子类，保留键盘、耳机、球拍的原编号。重复执行不会重复插入。物品选择具体子类，心愿可选整类或多个子类。升级后刷新浏览器获取新字典。
 
 ### 新建环境
 
@@ -90,6 +92,8 @@ SET time_zone = '+00:00';
 SOURCE database/schema.sql
 SOURCE database/demo.sql
 SOURCE database/migrations/001_agent_decision.sql
+SOURCE database/migrations/002_social.sql
+SOURCE database/migrations/004_categories.sql
 ```
 
 脚本仅供空库首次执行。重复演示时可另建空库并设置 MYSQL_DATABASE。不要在已有业务库重放种子。演示账号 zhang01、li02、wang03、chen04 共用本地演示密码 `SwapDemo2026!`，仅限隔离开发环境。物品 11–13 已锁定在方案 101，初始大厅为空。小张登录后可用 `GET /api/items?scope=mine` 查看键盘。小陈可首先发布估值 10800 分、类别 3、心愿类别 1 的球拍。

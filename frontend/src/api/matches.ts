@@ -1,8 +1,9 @@
 import { apiClient } from './client';
 import type { ApiEnvelope, MatchDto, PageDto } from './types';
 
-export async function list(status?: MatchDto['status']) {
-  return (await apiClient.get<ApiEnvelope<PageDto<MatchDto>>>('/matches', { params: status ? { status, page: 1, size: 100 } : { page: 1, size: 100 } })).data.data;
+export async function list(page = 1, size = 20, status?: MatchDto['status']) {
+  const params = { page, size, status };
+  return (await apiClient.get<ApiEnvelope<PageDto<MatchDto>>>('/matches', { params })).data.data;
 }
 
 export async function detail(id: string) {

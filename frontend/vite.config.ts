@@ -26,6 +26,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           vue: ['vue', 'vue-router', 'pinia'],
+          http: ['axios'],
         },
       },
     },

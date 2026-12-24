@@ -4168,3 +4168,24 @@ body:has(.usage-dialog[open]) {
     display: none;
   }
 }
+
+.history-more {
+  display: flex;
+  justify-content: center;
+  padding: 20px 0;
+}
+
+.category-row .category-chip,
+.category-row .category-more {
+  font-size: 13px;
+  min-height: 32px;
+}
+.category-row .category-chip:not(.category-selected) {
+  color: #526056;
+}
+.category-children {
+  margin-top: -5px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f3f5ef;
+}

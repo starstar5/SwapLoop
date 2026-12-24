@@ -13,6 +13,7 @@ services:
       - mysql_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./database/demo.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
+      - ./database/migrations/004_categories.sql:/docker-entrypoint-initdb.d/05-categories.sql:ro
       - ./database/migrations/002_social.sql:/docker-entrypoint-initdb.d/04-social.sql:ro
       - ./database/migrations/001_agent_decision.sql:/docker-entrypoint-initdb.d/03-agent-decision.sql:ro
     healthcheck:

@@ -1,8 +1,8 @@
 import { apiClient } from './client';
 import type { ApiEnvelope, OrderDto, PageDto } from './types';
 
-export async function list(status?: OrderDto['status']) {
-  const params = status ? { status, page: 1, size: 100 } : { page: 1, size: 100 };
+export async function list(page = 1, size = 20, status?: OrderDto['status']) {
+  const params = { page, size, status };
   return (await apiClient.get<ApiEnvelope<PageDto<OrderDto>>>('/orders', { params })).data.data;
 }
 

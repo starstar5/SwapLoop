@@ -17,7 +17,7 @@ import {
   Refresh,
   Switch,
 } from '@element-plus/icons-vue';
-import { userById, registerRemoteUser } from './domain/serverAdapter';
+import { userById, registerRemoteUser, normalizeWishes } from './domain/serverAdapter';
 import { tokenKey } from './api/client';
 import AccountEntry from './components/AccountEntry.vue';
 import { useAuthStore } from './stores/auth';
@@ -85,21 +85,27 @@ const filteredItems = computed(() => {
     ) {
       return false;
     }
-    if (selectedCategory.value === 'all') return true;
-    return categoryScope.value === 'wish'
-      ? item.wishes.includes(selectedCategory.value)
-      : item.category === selectedCategory.value;
+    return true; // Both category scopes are applied by the server before pagination.
   });
   if (sortBy.value === 'value-high') result.sort((a: any, b: any) => b.value - a.value);
   else if (sortBy.value === 'value-low') result.sort((a: any, b: any) => a.value - b.value);
   else result.sort((a: any, b: any) => b.createdAt - a.createdAt);
   return result;
 });
+const historyKind = computed(() => route.path === '/orders' ? 'orders' : 'plans');
+const pageVisible = ref(!document.hidden);
+function updateVisibility() {
+  pageVisible.value = !document.hidden;
+  if (pageVisible.value && ['/plans', '/orders'].includes(route.path)) void refreshVisibleData();
+}
 watch(
-  () => ready.value && route.path === '/plans' && exchange.myPlans.some((plan) => plan.status === 'pending'),
+  () => ready.value && pageVisible.value && (
+    (route.path === '/plans' && exchange.myPlans.some((plan) => plan.status === 'pending')) ||
+    (route.path === '/orders' && exchange.myOrders.some((order) => order.status === 'handover'))
+  ),
   (poll, _, onCleanup) => {
     if (!poll) return;
-    const timer = window.setInterval(refreshVisibleData, 5000);
+    const timer = window.setInterval(() => refreshVisibleData(true), 5000);
     onCleanup(() => window.clearInterval(timer));
   },
 );
@@ -142,8 +148,8 @@ function openPublish(wishes: string[] = []) {
   itemEditor.value = {
     mode: 'new',
     name: '',
-    category: pageCategories.value[0]?.id || '',
-    wishes,
+    category: '',
+    wishes: normalizeWishes(wishes, pageCategories.value),
     value: '',
     description: '',
     photo: '',
@@ -173,15 +179,15 @@ function runEscape(event: KeyboardEvent) {
 function closeEditor() {
   itemEditor.value = null;
 }
-async function openItem(item: any) {
+async function openItem(item: any, mode: 'view' | 'edit' = 'view') {
   const current = await exchange.getItem(item.id);
-  if (current && ready.value) itemEditor.value = { ...current, mode: 'view' };
+  if (current && ready.value) itemEditor.value = { ...current, mode };
 }
 async function beginWish(item: any, listingId: string) {
   if (!listingId) return openPublish([item.category]);
   const listing = await exchange.getItem(listingId);
   if (!listing || listing.status !== 'available') return;
-  itemEditor.value = { ...listing, mode: 'edit', wishes: [...new Set([...listing.wishes, item.category])] };
+  itemEditor.value = { ...listing, mode: 'edit', wishes: normalizeWishes([...listing.wishes, item.category], pageCategories.value) };
 }
 async function saveItem(draft: any, id?: string) {
   if (saving.value) return;
@@ -363,15 +369,20 @@ function syncSession(event: StorageEvent) {
 }
 
 let refreshing = false;
-async function refreshVisibleData() {
-  if (!ready.value || refreshing || saving.value || itemEditor.value || meetingEditor.value) return;
-  refreshing = true;
+async function refreshVisibleData(poll = false) {
+  if (!ready.value || (poll && !pageVisible.value) || saving.value || itemEditor.value || meetingEditor.value) return;
+  const history = route.path === '/plans' || route.path === '/orders';
+  if (!history && refreshing) return;
+  if (!history) refreshing = true;
   try {
-    await exchange.loadRemote();
+    if (history) await exchange.refreshHistory(historyKind.value, poll ? 'poll' : 'refresh');
+    else if (route.path === '/market') {
+      await exchange.queryRemoteItems(exchange.remoteItemKeyword, exchange.remoteItemCategoryId, exchange.remoteCategoryScope);
+    } else await exchange.loadRemote();
   } catch (error: any) {
     if (auth.signedIn) exchange.tell(error.response?.data?.message || '暂时无法刷新交换数据。', 'error');
   } finally {
-    refreshing = false;
+    if (!history) refreshing = false;
   }
 }
 
@@ -402,7 +413,7 @@ watch(
   () => route.path,
   () => {
     sidebarOpen.value = false;
-    if (ready.value && route.path !== '/market') void refreshVisibleData();
+    if (ready.value) void refreshVisibleData();
   },
 );
 watch(guideOpen, (open) => {
@@ -417,11 +428,12 @@ watch([search, selectedCategory, categoryScope, () => route.path], (_value, _pre
   const timer = window.setTimeout(() => {
     if (!ready.value) return;
     const remoteCategory =
-      categoryScope.value === 'item' && selectedCategory.value !== 'all'
+      selectedCategory.value !== 'all'
         ? pageCategories.value.find((entry: any) => entry.id === selectedCategory.value)?.remoteId || ''
         : '';
-    if (exchange.remoteItemKeyword !== search.value.trim() || exchange.remoteItemCategoryId !== remoteCategory) {
-      void exchange.queryRemoteItems(search.value, remoteCategory);
+    if (exchange.remoteItemKeyword !== search.value.trim() || exchange.remoteItemCategoryId !== remoteCategory ||
+        exchange.remoteCategoryScope !== categoryScope.value) {
+      void exchange.queryRemoteItems(search.value, remoteCategory, categoryScope.value);
     }
   }, 280);
   onCleanup(() => window.clearTimeout(timer));
@@ -429,7 +441,7 @@ watch([search, selectedCategory, categoryScope, () => route.path], (_value, _pre
 watch(inboxOpen, (open, _previous, onCleanup) => {
   if (!open || !auth.signedIn) return;
   const timer = window.setInterval(() => {
-    if (exchange.remoteInbox.page > 1 || inboxLoadingMore.value) return;
+    if (!pageVisible.value || exchange.remoteInbox.page > 1 || inboxLoadingMore.value) return;
     void socialApi
       .inbox()
       .then((inbox) => {
@@ -440,6 +452,7 @@ watch(inboxOpen, (open, _previous, onCleanup) => {
   onCleanup(() => window.clearInterval(timer));
 });
 onMounted(() => {
+  document.addEventListener('visibilitychange', updateVisibility);
   window.addEventListener('keydown', runSearchShortcut);
   window.addEventListener('keydown', runEscape);
   window.addEventListener('session-expired', expireSession);
@@ -447,6 +460,7 @@ onMounted(() => {
   if (restoring.value) void restoreRemoteSession();
 });
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', updateVisibility);
   window.removeEventListener('keydown', runSearchShortcut);
   window.removeEventListener('keydown', runEscape);
   window.removeEventListener('session-expired', expireSession);
@@ -593,6 +607,9 @@ onUnmounted(() => {
           :actor-id="exchange.actorId"
           :items="filteredItems"
           :plans="visiblePlans"
+          :history-total="exchange.history[historyKind].total"
+          :history-loading="exchange.history[historyKind].loading"
+          @load-more-history="exchange.loadMoreHistory(historyKind)"
           :hidden-plan-ids="personalHidden.records.plans"
           :orders="visibleOrders"
           :hidden-order-ids="personalHidden.records.orders"
@@ -629,7 +646,7 @@ onUnmounted(() => {
           @clear-filters="clearFilters"
           @publish="openPublish"
           @open-item="openItem"
-          @edit-item="(item: any) => (itemEditor = { ...item, mode: 'edit' })"
+          @edit-item="(item: any) => openItem(item, 'edit')"
           @withdraw-item="requestWithdraw"
           @relist-item="exchange.relist"
           @recommend="openAdvice"
