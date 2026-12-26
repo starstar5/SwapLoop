@@ -5,7 +5,6 @@ import {
   Connection,
   Check,
   CircleCheck,
-  InfoFilled,
   Box,
   Plus,
   Goods,
@@ -54,8 +53,7 @@ function canHide(plan: any) {
   <section class="content-page plans-page">
     <div class="page-heading">
       <div>
-        <div class="section-kicker"><span class="kicker-dot" />YOUR EXCHANGE PLANS</div>
-        <h1>每一次交换，都先征得同意。</h1>
+        <h1 class="page-title">{{ $route.meta.label }}</h1>
         <p>看清自己交出什么、交给谁，再决定要不要交换。</p>
       </div>
       <el-button @click="$router.push('/market')"
@@ -66,18 +64,10 @@ function canHide(plan: any) {
         ><span class="el-icon"><Refresh /></span>刷新方案</el-button
       >
     </div>
-    <aside class="plan-guide">
-      <span class="guide-icon"
-        ><span class="el-icon"><InfoFilled /></span
-      ></span>
-      <div class="guide-copy">
-        <strong>系统自动查找合格交换方案</strong>
-        <p>
-          后台在有新发布或心愿修改时自动匹配，优先双人互换，再尝试三人循环；每位参与者的估值差须在 10%
-          以内。只有方案参与人可以查看、确认和拒绝。
-        </p>
-      </div>
-    </aside>
+    <details class="matching-help">
+      <summary>系统如何匹配？</summary>
+      <p>发布物品或修改心愿后，系统优先查找双人互换，再尝试三人循环。每位参与者的物品估值差须在 10% 以内。只有参与者可以查看并回复方案。</p>
+    </details>
     <div v-if="hiddenPanelOpen" class="hidden-record-panel">
       <div class="hidden-record-panel-heading">
         <div><strong>已从本机方案列表移除</strong><small>这些方案仍保存在后端。</small></div>

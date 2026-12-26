@@ -192,6 +192,7 @@ export function serverLog(log: AgentLogDto, actorId: string) {
     itemId: log.itemId,
     planId: log.planId || undefined,
     event: log.eventType,
+    action: log.action,
     rule: log.action === 'WAIT' ? '暂时无解' : rules[log.ruleCode] || log.ruleCode,
     result: results[log.action] || log.reason,
     details: [log.reason, `执行动作：${log.action} · ${log.durationMs} ms`, ...decisionDetails],

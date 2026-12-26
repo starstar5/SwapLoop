@@ -2,19 +2,14 @@
 import ItemCover from '@/components/ItemCover.vue';
 import { computed } from 'vue';
 import {
-  ArrowRight,
   Connection,
-  ArrowUp,
+  EditPen,
+  Bottom,
+  Top,
   Filter,
-  Grid,
   Picture,
   Plus,
   Search,
-  Lock,
-  Operation,
-  Bell,
-  Box,
-  Switch,
 } from '@element-plus/icons-vue';
 import { exchangeViewProps } from './props';
 
@@ -26,7 +21,6 @@ const emit = defineEmits([
   'update:categoryScope',
   'update:statusFilter',
   'update:sortBy',
-  'update:density',
   'clearFilters',
   'publish',
   'openItem',
@@ -34,30 +28,15 @@ const emit = defineEmits([
   'withdrawItem',
   'relistItem',
   'recommend',
-  'inbox',
   'loadMore',
 ]);
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
 const groups = computed(() => props.categories.filter((c) => !c.parentId));
 const activeGroup = computed(() => props.category(props.selectedCategory).parentId || props.selectedCategory);
 const children = computed(() => props.categories.filter((c) => c.parentId === activeGroup.value));
-const awaitingHandover = computed(() => props.orders.filter((order) => order.status === 'handover').length);
-const activeFilters = computed(() =>
-  [
-    props.search.trim() ? `搜索：${props.search.trim()}` : '',
-    props.selectedCategory !== 'all'
-      ? `${props.categoryScope === 'wish' ? '心愿' : '物品'}：${props.categories.find((entry: any) => entry.id === props.selectedCategory)?.label || '分类'}`
-      : '',
-  ].filter(Boolean),
+const hasFilters = computed(() =>
+  Boolean(props.search || props.selectedCategory !== 'all' || props.categoryScope === 'wish'),
 );
-function update(key: string, value: any) {
-  if (key === 'search') emit('update:search', value);
-  if (key === 'selectedCategory') emit('update:selectedCategory', value);
-  if (key === 'categoryScope') emit('update:categoryScope', value);
-  if (key === 'statusFilter') emit('update:statusFilter', value);
-  if (key === 'sortBy') emit('update:sortBy', value);
-  if (key === 'density') emit('update:density', value);
-}
 function itemColor(item: any) {
   return props.category(item.category).color;
 }
@@ -70,87 +49,54 @@ function loadMore() {
 <template>
   <section class="market-section">
     <div class="market-intro">
-      <div>
-        <h1>物品大厅</h1>
-        <p>发布闲置，选择心愿类别，系统会自动查找双人互换或三人循环方案。</p>
-      </div>
+      <h1 class="page-title">{{ $route.meta.label }}</h1>
+      <label class="search-box">
+        <el-icon><Search /></el-icon>
+        <input type="search" :value="search" placeholder="搜索物品名称" maxlength="80"
+          :aria-label="'搜索物品，按 ' + searchShortcut + ' 聚焦'"
+          @input="emit('update:search', ($event.target as HTMLInputElement).value)"
+          @keydown.esc="emit('update:search', '')" />
+        <kbd v-if="!search">{{ searchShortcut }}</kbd>
+      </label>
       <el-button type="primary" size="large" @click="emit('publish')"
         ><el-icon><Plus /></el-icon>发布闲置</el-button
       >
     </div>
-    <nav class="market-shortcuts" aria-label="我的交换进度">
-      <router-link to="/plans"
-        ><el-icon><Switch /></el-icon><span>待我回复</span><strong>{{ unreadPlans }}</strong
-        ><el-icon><ArrowRight /></el-icon
-      ></router-link>
-      <router-link to="/orders"
-        ><el-icon><Box /></el-icon><span>待交接订单</span><strong>{{ awaitingHandover }}</strong
-        ><el-icon><ArrowRight /></el-icon
-      ></router-link>
-      <button type="button" @click="emit('inbox')">
-        <el-icon><Bell /></el-icon><span>未读消息</span><strong>{{ unreadCount }}</strong
-        ><el-icon><ArrowRight /></el-icon>
-      </button>
-    </nav>
     <div class="market-filterbar">
       <div class="market-filters">
         <button
           type="button"
           :class="['market-tab', statusFilter === 'available' && 'market-tab-active']"
-          @click="update('statusFilter', 'available')"
+          :aria-pressed="statusFilter === 'available'"
+          @click="emit('update:statusFilter', 'available')"
         >
           全部好物<span class="tab-quantity">{{ remoteItemsTotal }}</span></button
         ><button
           type="button"
           :class="['market-tab', statusFilter === 'matching' && 'market-tab-active']"
-          @click="update('statusFilter', 'matching')"
+          :aria-pressed="statusFilter === 'matching'"
+          @click="emit('update:statusFilter', 'matching')"
         >
-          可以交换<span class="green-tab-dot" /></button
+          他人闲置</button
         ><button
           type="button"
           :class="['market-tab', statusFilter === 'mine' && 'market-tab-active']"
-          @click="update('statusFilter', 'mine')"
+          :aria-pressed="statusFilter === 'mine'"
+          @click="emit('update:statusFilter', 'mine')"
         >
           我的闲置<span v-if="remoteMineTotal" class="tab-quantity">{{ remoteMineTotal }}</span>
         </button>
       </div>
       <div class="filter-actions">
-        <label class="search-box"
-          ><span class="el-icon"><Search /></span
-          ><input
-            :value="search"
-            placeholder="搜索物品名称"
-            maxlength="80"
-            :aria-label="'搜索物品，按 Ctrl K 聚焦'"
-            @input="update('search', ($event.target as HTMLInputElement).value)"
-            @keydown.esc="update('search', '')"
-          /><kbd>{{ searchShortcut }}</kbd></label
-        ><el-select
+        <el-select
           :model-value="sortBy"
           class="sort-select"
           aria-label="物品排序"
-          @update:model-value="update('sortBy', $event)"
+          @update:model-value="emit('update:sortBy', $event)"
           ><el-option label="最近发布" value="recent" /><el-option
             label="估值由低到高"
             value="value-low" /><el-option label="估值由高到低" value="value-high"
         /></el-select>
-        <div class="view-toggle">
-          <button
-            type="button"
-            :class="{ 'view-active': density === 'comfortable' }"
-            aria-label="宽松网格"
-            @click="update('density', 'comfortable')"
-          >
-            <span class="el-icon"><Grid /></span></button
-          ><button
-            type="button"
-            :class="{ 'view-active': density === 'compact' }"
-            aria-label="紧凑网格"
-            @click="update('density', 'compact')"
-          >
-            <span class="el-icon"><Operation /></span>
-          </button>
-        </div>
       </div>
     </div>
     <div class="category-row">
@@ -158,48 +104,47 @@ function loadMore() {
         type="button"
         :class="['category-chip', selectedCategory === 'all' && 'category-selected']"
         :aria-pressed="selectedCategory === 'all'"
-        @click="update('selectedCategory', 'all')"
+        @click="emit('update:selectedCategory', 'all')"
       >
-        {{ categoryScope === 'item' ? '全部物品类别' : '全部心愿类别' }}</button
+        {{ categoryScope === 'item' ? '全部分类' : '全部心愿类别' }}</button
       ><button
         v-for="cat in groups"
         :key="cat.id"
         type="button"
         :class="['category-chip', activeGroup === cat.id && 'category-selected']"
         :aria-pressed="activeGroup === cat.id"
-        @click="update('selectedCategory', selectedCategory === cat.id ? 'all' : cat.id)"
+        @click="emit('update:selectedCategory', selectedCategory === cat.id ? 'all' : cat.id)"
       >
         {{ cat.label }}</button
       ><button
         type="button"
         :class="['category-more', categoryScope === 'wish' && 'category-more-active']"
         :aria-pressed="categoryScope === 'wish'"
-        @click="update('categoryScope', categoryScope === 'wish' ? 'item' : 'wish')"
+        @click="emit('update:categoryScope', categoryScope === 'wish' ? 'item' : 'wish')"
       >
-        <span class="el-icon"><Filter /></span>{{ categoryScope === 'wish' ? '按物品类别' : '按心愿筛选' }}
+        <span class="el-icon"><Filter /></span>{{ categoryScope === 'wish' ? '切回物品类别' : '按心愿筛选' }}
       </button>
     </div>
     <div v-if="children.length" class="category-row category-children" role="group" aria-label="子类筛选">
       <button v-for="option in [{ id: activeGroup, label: '全部' + category(activeGroup).label }, ...children]"
         :key="option.id" type="button" class="category-chip"
         :class="{ 'category-selected': selectedCategory === option.id }"
-        :aria-pressed="selectedCategory === option.id" @click="update('selectedCategory', option.id)">
+        :aria-pressed="selectedCategory === option.id" @click="emit('update:selectedCategory', option.id)">
         {{ option.label }}
       </button>
     </div>
-    <div class="results-toolbar" aria-live="polite">
+    <div v-if="remoteItemsLoading || hasFilters" class="results-toolbar" aria-live="polite">
       <span
         ><template v-if="remoteItemsLoading">正在查找物品…</template
         ><template v-else
           >当前显示 <strong>{{ items.length }}</strong> 件好物</template
         ></span
       >
-      <div v-if="activeFilters.length" class="active-filter-list">
-        <span v-for="filter in activeFilters" :key="filter" class="active-filter-chip">{{ filter }}</span
-        ><button type="button" class="clear-active-filters" @click="$emit('clearFilters')">清除条件</button>
-      </div>
+      <button v-if="hasFilters" type="button" class="clear-active-filters" @click="emit('clearFilters')">
+        清除筛选
+      </button>
     </div>
-    <div :class="['item-grid', density === 'compact' && 'item-grid-compact']">
+    <div class="item-grid">
       <article
         v-for="item in items"
         :key="item.id"
@@ -231,21 +176,10 @@ function loadMore() {
           </div>
         </button>
         <div class="item-card-body">
-          <div class="item-card-topline">
-            <span class="item-condition"
-              ><span />{{
-                item.status === 'available'
-                  ? '在架'
-                  : item.status === 'withdrawn'
-                    ? '已下架'
-                    : item.status === 'locked'
-                      ? '已锁定'
-                      : '已交换'
-              }}</span
-            ><span class="item-time">{{ itemAge(item.createdAt) }}</span>
+          <div class="item-heading">
+            <h3><button type="button" @click="emit('openItem', item)">{{ item.name }}</button></h3>
+            <span>估值 <strong>{{ money(item.value) }}</strong></span>
           </div>
-          <h3>{{ item.name }}</h3>
-          <p class="item-description">{{ item.description || '发布者暂未补充说明。' }}</p>
           <div class="wish-line">
             <span class="wish-label"
               ><span class="el-icon"><Connection /></span>想换</span
@@ -258,36 +192,24 @@ function loadMore() {
               >{{ category(wish).label }}</el-tag
             >
           </div>
-          <div class="item-value-row">
-            <div>
-              <span class="item-value-caption">物品估值</span
-              ><strong class="item-price">{{ money(item.value) }}</strong>
-            </div>
-            <span class="price-rule"
-              ><span class="el-icon"><Lock /></span>价差 ≤10%</span
-            >
-          </div>
           <div class="item-card-footer">
             <div class="seller-info">
               <span :class="['avatar', 'avatar-' + (user(item.owner).color || 'slate'), 'avatar-small']">{{
                 user(item.owner).glyph
               }}</span
-              >{{ user(item.owner).name }}{{ item.owner === actor.id ? ' · 我' : '' }}
+              ><span>{{ user(item.owner).name }}{{ item.owner === actor.id ? ' · 我' : '' }}</span>
             </div>
-            <span class="seller-verified" v-if="item.imageIds.length > 1">{{ item.imageIds.length }} 张照片</span>
+            <span class="item-time">{{ itemAge(item.createdAt) }}</span>
           </div>
-          <div v-if="item.owner === actor.id && item.status === 'available'" class="owner-actions">
-            <el-button link type="primary" @click="$emit('editItem', item)">编辑物品与心愿</el-button
-            ><el-button link type="success" @click="$emit('recommend', item)">匹配建议</el-button
-            ><el-button link type="danger" @click="$emit('withdrawItem', item)">下架物品</el-button>
+          <div v-if="item.owner === actor.id && ['available', 'withdrawn'].includes(item.status)"
+            class="owner-actions" role="group" :aria-label="item.name + '的管理操作'">
+            <el-button :icon="EditPen" @click="emit('editItem', item)">编辑</el-button>
+            <template v-if="item.status === 'available'">
+              <el-button type="primary" @click="emit('recommend', item)">匹配建议</el-button>
+              <el-button text type="danger" :icon="Bottom" @click="emit('withdrawItem', item)">下架</el-button>
+            </template>
+            <el-button v-else type="primary" :icon="Top" @click="emit('relistItem', item.id)">重新上架</el-button>
           </div>
-          <div v-else-if="item.owner === actor.id && item.status === 'withdrawn'" class="owner-actions">
-            <el-button link type="primary" @click="$emit('editItem', item)">编辑物品与心愿</el-button
-            ><el-button link type="primary" @click="$emit('relistItem', item.id)">重新上架</el-button>
-          </div>
-          <button v-else type="button" class="item-card-action" @click="$emit('openItem', item)">
-            {{ item.owner === actor.id ? '查看物品' : '查看详情' }}<span class="el-icon"><ArrowUp /></span>
-          </button>
         </div>
       </article>
     </div>
@@ -295,9 +217,9 @@ function loadMore() {
       <span class="empty-state-icon"
         ><span class="el-icon"><Search /></span
       ></span>
-      <h3>还没有找到合适的物品</h3>
-      <p>试试其他类别或关键词，或先发布一件闲置。</p>
-      <el-button @click="$emit('clearFilters')">清除筛选</el-button
+      <h3>{{ hasFilters ? '没有符合条件的物品' : statusFilter === 'mine' ? '你还没有发布闲置' : '暂时没有物品' }}</h3>
+      <p>{{ hasFilters ? '试试其他类别或关键词。' : '发布一件闲置，让同学看到你的交换心愿。' }}</p>
+      <el-button v-if="!hasFilters && statusFilter !== 'available'" @click="emit('update:statusFilter', 'available')">查看全部好物</el-button
       ><el-button type="primary" @click="$emit('publish')"
         ><span class="el-icon"><Plus /></span>发布闲置</el-button
       >
@@ -312,103 +234,136 @@ function loadMore() {
 </template>
 
 <style scoped lang="scss">
-.market-intro {
+.market-intro, .item-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.market-intro h1 {
-  margin: 0 0 6px;
-  color: #253d31;
-  font-size: 28px;
-}
-.market-intro p {
-  margin: 0;
-  color: #68746b;
-  line-height: 1.65;
-  font-size: 14px;
+.market-intro .search-box {
+  flex: 1;
+  min-width: 0;
+  max-width: 560px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 5px;
+  font-size: 18px;
+  color: var(--muted);
+  input { font-size: 15px; }
+  kbd { font-size: 12px; color: var(--muted); }
 }
 .market-intro .el-button {
-  padding-inline: 20px;
-  border-radius: 9px;
-  background: #3c714f;
-  border-color: #3c714f;
+  height: 44px;
+  font-weight: 600;
+  font-size: 15px;
+  .el-icon { margin-right: 6px; }
 }
-.market-intro .el-icon {
-  margin-right: 6px;
+.item-card-placeholder .el-icon { font-size: 26px; }
+.market-intro .el-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  &:hover { background: #903921; }
 }
-.market-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  background: linear-gradient(115deg, #e5efe2, #f1f2e6);
-  padding: 18px 0;
-  border-radius: 14px;
-  margin: 24px 0 26px;
-  > * {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    border: 0;
-    background: none;
-    padding: 6px clamp(14px, 2vw, 32px);
-    color: #395d43;
-    text-decoration: none;
-    font-size: 14px;
-    &:hover {
-      color: #1e452b;
-      text-decoration: underline;
-      text-underline-offset: 4px;
-    }
-    & + * {
-      border-left: 1px solid #d1decc;
-    }
-  }
-  strong {
-    margin-left: auto;
-    font-size: 26px;
-    font-variant-numeric: tabular-nums;
-  }
-  .el-icon:first-child {
-    font-size: 21px;
-  }
-  .el-icon:last-child {
-    color: #718b70;
+.market-filters {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.market-tab {
+  color: var(--muted);
+  font-size: 15px;
+  &-active { color: var(--primary); }
+  &-active::after { height: 3px; background: var(--accent); bottom: 0; }
+}
+.tab-quantity { font-size: 11px; }
+.category-row .category-chip {
+  border-radius: 4px;
+  padding-inline: 14px;
+  &.category-selected {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: white;
   }
 }
-@media (max-width: 960px) {
-  .market-shortcuts > * {
-    gap: 6px;
-    padding: 6px 10px;
-  }
-  .market-shortcuts .el-icon:last-child {
-    display: none;
-  }
-}
-@media (max-width: 600px) {
-  .market-intro h1 {
-    font-size: 24px;
-  }
-  .market-intro p {
-    display: none;
-  }
-  .market-shortcuts {
-    padding: 12px 0;
-    margin: 18px 0;
-  }
-  .market-shortcuts > * {
-    flex-direction: column;
-    gap: 4px;
-    font-size: 12px;
-    padding: 0 4px;
-  }
-  .market-shortcuts .el-icon:first-child {
-    display: none;
-  }
-  .market-shortcuts strong {
+.category-more-active { color: var(--primary); font-weight: 600; }
+.results-toolbar { margin-bottom: 10px; }
+.clear-active-filters { font-size: 13px; color: var(--primary); }
+.item-heading {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  h3 {
+    min-width: 0;
     margin: 0;
-    font-size: 21px;
-    order: -1;
+    font-size: 18px;
+    button {
+      display: block;
+      max-width: 100%;
+      background: none;
+      padding: 0;
+      border: none;
+      font: inherit;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      &:hover { color: var(--primary); }
+    }
   }
+  > span { color: var(--muted); font-size: 12px; }
+  strong { color: var(--accent); font-size: 18px; }
+}
+.item-card .wish-line {
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-block: 10px 12px;
+  .wish-label { color: var(--muted); font-size: 14px; }
+  .el-tag {
+    height: 24px;
+    font-size: 13px;
+    background: #f1f3f5;
+    border: none;
+    color: var(--primary);
+    border-radius: 3px;
+  }
+}
+.item-card-footer {
+  gap: 8px;
+  min-height: 46px;
+  .item-time { flex-shrink: 0; font-size: 13px; }
+}
+.seller-info span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--line);
+  .el-button {
+    height: 38px;
+    margin: 0;
+    padding-inline: 10px;
+    min-width: 0;
+    font-size: 14px;
+    flex: 1;
+    &.el-button--primary { flex: 1.4; }
+    &.is-text { flex: none; padding-inline: 6px; color: var(--accent); }
+    &.is-text:hover { background: #faeee9; }
+  }
+}
+@media (max-width: 800px) {
+  .market-section .market-filterbar { gap: 12px; padding-top: 0; margin-top: 10px; }
+  .filter-actions { justify-content: flex-end; }
+  .market-tab { font-size: 14px; }
+  .category-row .category-chip { padding-inline: 11px; }
+}
+@media (max-width: 560px) {
+  .market-intro { flex-wrap: wrap; }
+  .filter-actions :deep(.el-select__wrapper) { min-height: 36px; }
+  .market-intro .search-box { order: 1; flex-basis: 100%; }
+  .market-intro .el-button { padding-inline: 12px; }
+  .market-intro .search-box { padding-inline: 10px; }
 }
 </style>

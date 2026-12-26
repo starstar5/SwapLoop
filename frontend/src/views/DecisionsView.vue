@@ -1,19 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { onMounted } from 'vue';
-import {
-  ArrowRight,
-  Connection,
-  CircleCheck,
-  Clock,
-  Box,
-  Search,
-  Goods,
-  RefreshLeft,
-  User,
-  Warning,
-  Delete,
-} from '@element-plus/icons-vue';
+import { computed, onMounted, ref } from 'vue';
+import { ArrowRight, ArrowDown, Clock, Goods, Delete, Refresh, Switch, Search, Box,
+  CircleCheck, Document, RefreshLeft, Timer, View } from '@element-plus/icons-vue';
+import type { AgentStatsDto } from '@/api/types';
 import PlanDiagram from '@/components/PlanDiagram.vue';
 import * as agentApi from '@/api/agent';
 
@@ -21,22 +10,11 @@ import { exchangeViewProps } from './props';
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps(exchangeViewProps);
-const emit = defineEmits(['tell', 'load-more-logs', 'hide-record', 'restore-record', 'restore-all']);
+const emit = defineEmits(['tell', 'load-more-logs', 'hide-record', 'open-hidden']);
 const filter = ref('all');
 const expanded = ref<Record<string, boolean>>({});
-const hiddenPanelOpen = ref(false);
-const stats = ref<any>(null);
+const stats = ref<AgentStatsDto | null>(null);
 const statsLoading = ref(false);
-const statsMax = computed(() =>
-  Math.max(
-    1,
-    ...(stats.value?.daily || []).flatMap((day: any) => [
-      day.decisions,
-      day.pairPlans + day.triplePlans,
-      day.completedOrders,
-    ]),
-  ),
-);
 const visible = computed(() =>
   filter.value === 'plans'
     ? props.logs.filter((log: any) => log.planId)
@@ -44,6 +22,7 @@ const visible = computed(() =>
       ? props.logs.filter((log: any) => log.rule === '暂时无解')
       : props.logs,
 );
+const eventTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const grouped = computed(() => {
   const groups: any[] = [];
   for (const log of visible.value) {
@@ -60,14 +39,24 @@ const grouped = computed(() => {
 function linked(log: any) {
   return props.state.plans.find((plan: any) => plan.id === log.planId);
 }
-function icon(rule: string) {
-  if (rule === '双人优先') return User;
-  if (rule === '三人循环') return Connection;
-  if (rule === '拒绝并重新匹配') return RefreshLeft;
-  if (rule === '生成唯一订单') return Box;
-  if (rule === '完成交换') return CircleCheck;
-  if (rule === '暂时无解') return Search;
-  return Warning;
+const filters = [
+  { id: 'all', label: '全部记录' },
+  { id: 'plans', label: '方案与订单' },
+  { id: 'unresolved', label: '未匹配' },
+];
+const eventLabels: Record<string, string> = {
+  PUBLISHED: '物品发布', RELISTED: '重新上架', UPDATED: '物品更新',
+  TIMEOUT: '方案超时', REPLIED: '回复方案', RECEIVED: '确认收货', RESCAN: '重新匹配',
+};
+const ruleIcons: Record<string, typeof Clock> = {
+  双人优先: Switch, 三人循环: Refresh, 同人数择优: Document,
+  暂时无解: Search, 等待全员确认: Timer, 超时释放: Clock,
+  拒绝并重新匹配: RefreshLeft, 完成交换: CircleCheck,
+};
+function decisionIcon(log: { action?: string; rule: string }) {
+  if (log.action === 'CREATE_ORDER') return Box;
+  if (log.action === 'RECEIVE') return CircleCheck;
+  return ruleIcons[log.rule] || Document;
 }
 function waitReason(code: string) {
   return (
@@ -100,206 +89,274 @@ onMounted(() => {
   <section class="content-page decisions-page">
     <div class="page-heading">
       <div>
-        <div class="section-kicker"><span class="kicker-dot" />YOUR EXCHANGE HISTORY</div>
-        <h1>每一次决定，都清清楚楚。</h1>
-        <p>只看自己发布的物品、作出的选择，以及相应的交换进展。</p>
+        <h1 class="page-title">{{ $route.meta.label }}</h1>
       </div>
       <el-button @click="$router.push('/market')"
         ><span class="el-icon"><Goods /></span>返回物品大厅</el-button
-      ><el-button v-if="hiddenLogIds.length" @click="hiddenPanelOpen = !hiddenPanelOpen">
-        {{ hiddenPanelOpen ? '返回记录' : `已隐藏记录 ${hiddenLogIds.length}` }}
+      ><el-button :icon="View" @click="emit('open-hidden')">
+        已隐藏记录<span v-if="hiddenRecordCount">（{{ hiddenRecordCount }}）</span>
       </el-button>
     </div>
-    <section class="decision-rule-summary">
-      <div class="rule-summary-mark">
-        <span class="el-icon"><User /></span>
-      </div>
-      <div class="rule-summary-copy">
-        <strong>本人可见的交换与匹配活动</strong><span>物品、方案与决策记录均由服务端按当前账号授权。</span>
-      </div>
-      <span class="rule-summary-tag">当前账号</span>
-    </section>
-    <section v-if="!hiddenPanelOpen" class="agent-stats-panel">
-      <div class="agent-stats-heading">
-        <div>
-          <h2>匹配运行情况</h2>
-          <p>全站累计指标与最近七个 UTC 自然日</p>
+    <div class="record-layout">
+      <section class="personal-records">
+        <h2 class="decision-heading">决策记录</h2>
+        <div class="decisions-toolbar" role="group" aria-label="筛选决策记录">
+          <button v-for="entry in filters" :key="entry.id" type="button"
+            :aria-pressed="filter === entry.id" @click="filter = entry.id">
+            {{ entry.label }}
+            <span v-if="entry.id === 'all'" class="filter-count">{{ logs.length }}</span>
+          </button>
         </div>
-        <el-button text :loading="statsLoading" @click="loadStats">刷新统计</el-button>
-      </div>
-      <div v-if="stats" class="agent-stats-grid">
-        <article>
-          <span>决策次数</span><strong>{{ stats.decisionCount.toLocaleString() }}</strong
-          ><small>含等待与生成方案</small>
-        </article>
-        <article>
-          <span>平均搜索耗时</span
-          ><strong>{{
-            stats.averageSearchMs === null ? '暂无样本' : `${stats.averageSearchMs.toFixed(3)} ms`
-          }}</strong
-          ><small>{{ stats.timedSearchCount }} 次计时搜索</small>
-        </article>
-        <article>
-          <span>物品覆盖率</span
-          ><strong>{{ stats.coveragePct === null ? '暂无样本' : `${stats.coveragePct.toFixed(1)}%` }}</strong
-          ><small>{{ stats.matchedItems }} / {{ stats.totalItems }} 件物品进入过方案</small>
-        </article>
-        <article>
-          <span>订单完成率</span
-          ><strong>{{
-            stats.orderCompletionPct === null ? '暂无样本' : `${stats.orderCompletionPct.toFixed(1)}%`
-          }}</strong
-          ><small>{{ stats.completedOrders }} / {{ stats.orderCount }} 笔订单完成</small>
-        </article>
-        <article>
-          <span>拒绝后再次获方案</span
-          ><strong>{{ stats.rematchPct === null ? '暂无样本' : `${stats.rematchPct.toFixed(1)}%` }}</strong
-          ><small>{{ stats.rematchedPlans }} / {{ stats.rejectedPlans }} 个被拒方案</small>
-        </article>
-        <article>
-          <span>方案人数构成</span><strong>{{ stats.pairPlans }} 双人 · {{ stats.triplePlans }} 三人</strong
-          ><small>含之后拒绝或过期的方案</small>
-        </article>
-      </div>
-      <div v-if="stats" class="agent-trend">
-        <div class="agent-trend-title">近七日活动</div>
-        <div v-for="day in stats.daily" :key="day.date" class="agent-trend-row">
-          <time>{{ day.date.slice(5) }}</time>
-          <div class="agent-trend-bars">
-            <span
-              title="决策"
-              :style="{ width: `${Math.max(day.decisions ? 4 : 0, (day.decisions / statsMax) * 100)}%` }"
-            ></span
-            ><span
-              title="方案"
-              :style="{
-                width: `${Math.max(day.pairPlans + day.triplePlans ? 4 : 0, ((day.pairPlans + day.triplePlans) / statsMax) * 100)}%`,
-              }"
-            ></span
-            ><span
-              title="完成订单"
-              :style="{
-                width: `${Math.max(day.completedOrders ? 4 : 0, (day.completedOrders / statsMax) * 100)}%`,
-              }"
-            ></span>
-          </div>
-          <span class="agent-trend-count"
-            >{{ day.decisions }} 次决策 · {{ day.pairPlans + day.triplePlans }} 个方案 ·
-            {{ day.completedOrders }} 笔完成</span
-          >
+        <div v-if="!grouped.length" class="empty-state page-empty">
+          <span class="empty-state-icon"
+            ><span class="el-icon"><Clock /></span
+          ></span>
+          <h3>{{ logs.length ? '这类个人记录还没有出现' : '你还没有交换记录' }}</h3>
+          <p>发布闲置、确认方案或收货后，个人记录会显示在这里。</p>
+          <el-button type="primary" @click="$router.push('/market')"
+            >去物品大厅<span class="el-icon"><ArrowRight /></span
+          ></el-button>
         </div>
-        <div class="agent-trend-legend"><span>决策</span><span>方案</span><span>完成订单</span></div>
-      </div>
-      <div v-if="stats?.waitReasons?.length" class="agent-reasons">
-        <span>无解原因</span
-        ><el-tag v-for="reason in stats.waitReasons" :key="reason.code" effect="plain"
-          >{{ waitReason(reason.code) }} · {{ reason.count }}</el-tag
-        >
-      </div>
-    </section>
-    <section v-if="hiddenPanelOpen" class="hidden-record-panel">
-      <div class="hidden-record-panel-heading">
-        <div><strong>已从本机记录列表移除</strong><small>这些记录仍保存在后端。</small></div>
-        <el-button size="small" @click="emit('restore-all', 'logs')">恢复全部</el-button>
-      </div>
-      <div v-for="id in hiddenLogIds" :key="id" class="hidden-record-row">
-        <span
-          ><strong>决策记录 {{ id }}</strong
-          ><small>仅当前浏览器隐藏</small></span
-        >
-        <el-button size="small" @click="emit('restore-record', 'logs', id)">恢复</el-button>
-      </div>
-    </section>
-    <template v-else>
-      <div class="decisions-toolbar">
-        <button
-          v-for="entry in [
-            { id: 'all', label: '我的全部记录' },
-            { id: 'plans', label: '我的方案与订单' },
-            { id: 'unresolved', label: '我的未匹配记录' },
-          ]"
-          :key="entry.id"
-          type="button"
-          :class="['market-tab', filter === entry.id && 'market-tab-active']"
-          @click="filter = entry.id"
-        >
-          {{ entry.label }}<span v-if="entry.id === 'all'" class="tab-quantity">{{ logs.length }}</span>
-        </button>
-      </div>
-      <div v-if="!grouped.length" class="empty-state page-empty">
-        <span class="empty-state-icon"
-          ><span class="el-icon"><Clock /></span
-        ></span>
-        <h3>{{ logs.length ? '这类个人记录还没有出现' : '你还没有交换记录' }}</h3>
-        <p>发布闲置、确认方案或收货后，个人记录会显示在这里。</p>
-        <el-button type="primary" @click="$router.push('/market')"
-          >去物品大厅<span class="el-icon"><ArrowRight /></span
-        ></el-button>
-      </div>
-      <div v-else class="log-timeline">
-        <section v-for="day in grouped" :key="day.date" class="log-day">
-          <div class="log-day-label">
-            {{ day.date }}<span>{{ day.entries.length }} 项个人活动</span>
-          </div>
-          <div class="timeline-events">
-            <article v-for="log in day.entries" :key="log.id" class="timeline-event">
-              <span
-                class="timeline-dot"
-                :class="{
-                  'timeline-dot-quiet': log.rule === '暂时无解',
-                  'timeline-dot-refused': log.rule === '拒绝并重新匹配',
-                }"
-              />
-              <div class="timeline-event-card">
-                <button
-                  type="button"
-                  class="event-summary"
-                  :aria-expanded="!!expanded[log.id]"
-                  @click="expanded[log.id] = !expanded[log.id]"
-                >
-                  <span class="event-icon"
-                    ><span class="el-icon"><component :is="icon(log.rule)" /></span></span
-                  ><span class="event-summary-main"
-                    ><span class="event-kicker">{{ niceTime(log.at) }} · {{ log.event }}</span
-                    ><strong>{{ log.result }}</strong
-                    ><span class="event-meta"
-                      ><el-tag size="small" effect="plain">{{ log.rule }}</el-tag
-                      ><span v-if="linked(log)"
-                        >我的方案 {{ linked(log).id }} · {{ linked(log).entries.length }} 人</span
-                      ></span
-                    ></span
-                  ><span class="el-icon event-expand" :class="{ 'event-expand-open': expanded[log.id] }"
-                    ><ArrowRight
-                  /></span>
-                </button>
-                <div v-if="expanded[log.id]" class="event-details">
-                  <strong>与你相关的判断和执行结果</strong>
-                  <p v-for="(detail, index) in log.details" :key="index">
-                    <span>{{ String(Number(index) + 1).padStart(2, '0') }}</span
-                    >{{ detail }}
-                  </p>
-                  <PlanDiagram
-                    v-if="linked(log)"
-                    :plan="linked(log)"
-                    :actor-id="actorId"
-                    :state="state"
-                    :money="money"
-                    :category="category"
-                  />
-                </div>
-                <div class="record-management-actions">
-                  <el-button link @click="emit('hide-record', 'logs', log.id)"
-                    ><el-icon><Delete /></el-icon>从我的列表移除</el-button
+        <div v-else class="log-timeline">
+          <section v-for="day in grouped" :key="day.date" class="log-day">
+            <div class="log-day-label">
+              {{ day.date }}<span>{{ day.entries.length }} 条记录</span>
+            </div>
+            <div class="timeline-events">
+              <article v-for="log in day.entries" :key="log.id" class="timeline-event">
+                <div class="timeline-event-card">
+                  <button
+                    type="button"
+                    class="event-summary"
+                    :aria-expanded="!!expanded[log.id]"
+                    @click="expanded[log.id] = !expanded[log.id]"
                   >
+                    <el-icon class="event-icon" :class="{ expired: log.rule === '超时释放' }" aria-hidden="true">
+                      <component :is="decisionIcon(log)" />
+                    </el-icon>
+                    <span class="event-summary-main">
+                      <span class="event-kicker">{{ eventTime.format(new Date(log.at)) }} · {{ eventLabels[log.event] || log.event }}</span>
+                      <strong>{{ log.result }}</strong>
+                      <span class="event-meta">
+                        {{ log.rule }}
+                        <template v-if="linked(log)"> · 方案 {{ linked(log).id }} · {{ linked(log).entries.length }} 人</template>
+                      </span>
+                    </span>
+                    <el-icon class="event-expand"><ArrowDown /></el-icon>
+                  </button>
+                  <div v-if="expanded[log.id]" class="event-details">
+                    <strong>与你相关的判断和执行结果</strong>
+                    <small v-if="log.event"> · 事件代码 {{ log.event }}</small>
+                    <p v-for="(detail, index) in log.details" :key="index">
+                      <span>{{ String(Number(index) + 1).padStart(2, '0') }}</span
+                      >{{ detail }}
+                    </p>
+                    <PlanDiagram
+                      v-if="linked(log)"
+                      :plan="linked(log)"
+                      :actor-id="actorId"
+                      :state="state"
+                      :money="money"
+                      :category="category"
+                    />
+                    <div class="record-management-actions">
+                      <el-button link :icon="Delete" @click="emit('hide-record', 'logs', log.id)">隐藏这条记录</el-button>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              </article>
+            </div>
+          </section>
+        </div>
+        <div v-if="canLoadMoreRemoteLogs" class="market-load-more">
+          <el-button :loading="remoteLogsLoading" @click="emit('load-more-logs')">加载更多决策记录</el-button>
+        </div>
+      </section>
+      <aside class="agent-stats-panel">
+        <div class="agent-stats-heading">
+          <h2>全站匹配统计</h2>
+          <el-button text :loading="statsLoading" :icon="Refresh" @click="loadStats">刷新统计</el-button>
+        </div>
+        <p v-if="!stats">{{ statsLoading ? '正在加载统计…' : '统计暂时不可用，请刷新重试。' }}</p>
+        <template v-else>
+          <table class="agent-trend">
+            <caption>近七日活动 <span>按 UTC 日期统计</span></caption>
+            <thead>
+              <tr><th scope="col">日期</th><th scope="col">决策次数</th><th scope="col">生成方案</th><th scope="col">完成订单</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="day in stats.daily" :key="day.date">
+                <th scope="row"><time :datetime="day.date">{{ day.date.slice(5).replace('-', '/') }}</time></th>
+                <td :class="{ nonzero: day.decisions }">{{ day.decisions }}</td>
+                <td :class="{ nonzero: day.pairPlans + day.triplePlans }">{{ day.pairPlans + day.triplePlans }}</td>
+                <td :class="{ nonzero: day.completedOrders }">{{ day.completedOrders }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <h3>累计数据</h3>
+          <div class="agent-stats-grid">
+            <article>
+              <span>决策次数</span><strong>{{ stats.decisionCount.toLocaleString() }}</strong
+              ><small>含等待与生成方案</small>
+            </article>
+            <article>
+              <span>平均搜索耗时</span
+              ><strong>{{
+                stats.averageSearchMs === null ? '暂无样本' : `${stats.averageSearchMs.toFixed(3)} ms`
+              }}</strong
+              ><small>{{ stats.timedSearchCount }} 次搜索计入平均值</small>
+            </article>
+            <article>
+              <span>物品覆盖率</span
+              ><strong>{{ stats.coveragePct === null ? '暂无样本' : `${stats.coveragePct.toFixed(1)}%` }}</strong
+              ><small>{{ stats.matchedItems }} / {{ stats.totalItems }} 件物品进入过方案</small>
+            </article>
+            <article>
+              <span>订单完成率</span
+              ><strong>{{
+                stats.orderCompletionPct === null ? '暂无样本' : `${stats.orderCompletionPct.toFixed(1)}%`
+              }}</strong
+              ><small>{{ stats.completedOrders }} / {{ stats.orderCount }} 笔订单完成</small>
+            </article>
+            <article>
+              <span>拒绝后重新匹配率</span
+              ><strong>{{ stats.rematchPct === null ? '暂无样本' : `${stats.rematchPct.toFixed(1)}%` }}</strong
+              ><small>{{ stats.rematchedPlans }} / {{ stats.rejectedPlans }} 个被拒方案再次匹配</small>
+            </article>
+            <article>
+              <span>方案构成</span><strong>双人 {{ stats.pairPlans }} · 三人 {{ stats.triplePlans }}</strong
+              ><small>含之后拒绝或过期的方案</small>
             </article>
           </div>
-        </section>
-      </div>
-      <div v-if="canLoadMoreRemoteLogs" class="market-load-more">
-        <el-button :loading="remoteLogsLoading" @click="emit('load-more-logs')">加载更多决策记录</el-button>
-      </div>
-    </template>
+          <section v-if="stats.waitReasons.length" class="agent-reasons">
+            <h3>未匹配原因</h3>
+            <p v-for="reason in stats.waitReasons" :key="reason.code">{{ waitReason(reason.code) }}<strong>{{ reason.count }} 次</strong></p>
+          </section>
+        </template>
+      </aside>
+    </div>
   </section>
 </template>
+
+<style scoped lang="scss">
+.record-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(365px, 34%);
+  gap: clamp(28px, 4vw, 64px);
+  padding-bottom: 48px;
+}
+.personal-records, .agent-stats-panel {
+  min-width: 0;
+  border-top: 2px solid var(--ink);
+  padding-top: 16px;
+}
+h2 { margin: 0; font-size: 20px; line-height: 32px; }
+.decisions-toolbar {
+  display: flex;
+  gap: clamp(12px, 2vw, 30px);
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line);
+  button {
+    background: transparent;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    padding: 12px 0;
+    margin-bottom: -1px;
+    color: var(--muted);
+    font-size: 15px;
+    &:hover, &[aria-pressed="true"] { color: var(--ink); }
+    &[aria-pressed="true"] { font-weight: 650; border-color: var(--accent); }
+  }
+}
+.filter-count { margin-left: 4px; font-size: 13px; color: var(--muted); }
+.log-day { margin-top: 28px; }
+.log-day-label {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  span { font-size: 13px; font-weight: 400; color: var(--muted); }
+}
+.timeline-event { border-bottom: 1px solid var(--line); }
+.event-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  border: none;
+  padding: 20px 8px;
+  text-align: left;
+  background: transparent;
+  &:hover { background: #f1f1ed; }
+  &[aria-expanded=true] .event-expand { transform: rotate(180deg); }
+}
+.event-icon.el-icon { font-size: 25px; color: var(--primary); }
+.event-icon.expired { color: var(--accent); }
+.event-expand.el-icon { font-size: 18px; color: var(--muted); }
+.event-summary-main {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  strong { color: var(--ink); font-size: 17px; font-weight: 600; }
+}
+.event-details {
+  padding: 18px 20px 0;
+  background: white;
+  overflow-wrap: anywhere;
+  small { color: var(--muted); }
+  p { display: flex; gap: 10px; font-size: 14px; line-height: 1.7; margin: 8px 0; }
+  p span { color: var(--muted); }
+  .plan-diagram { margin: 16px 0; }
+}
+.agent-stats-heading, .agent-reasons p {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.agent-stats-heading .el-button { padding-inline: 6px; color: var(--primary); }
+.agent-stats-panel {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  h3, caption { font-size: 16px; font-weight: 600; margin: 24px 0 8px; text-align: left; }
+  caption span { float: right; font-size: 13px; color: var(--muted); font-weight: 400; }
+}
+.agent-trend {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-family: Arial, var(--font-ui);
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); font-weight: 400; }
+  th:first-child { text-align: left; }
+  thead { background: #ecece8; font-size: 14px; }
+  tbody { font-size: 15px; }
+  td { color: #6c7480; }
+  .nonzero { color: var(--accent); font-weight: 700; }
+}
+.agent-stats-grid article {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  strong { text-align: right; font-size: 15px; }
+  small { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+}
+.agent-reasons p { border-top: 1px solid var(--line); padding-top: 12px; margin: 0; }
+@media (max-width: 930px) {
+  .record-layout { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 560px) {
+  .decisions-toolbar button { font-size: 14px; }
+  .event-summary { gap: 10px; padding: 16px 0; }
+  .event-summary-main strong { font-size: 16px; }
+  .event-details { padding: 14px 8px 0; }
+  .agent-trend th, .agent-trend td { padding-inline: 4px; }
+}
+</style>

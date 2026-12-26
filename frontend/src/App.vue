@@ -3,18 +3,15 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ArrowDown,
-  ArrowRight,
-  ArrowUp,
   Bell,
   Box,
   Check,
-  Clock,
-  Compass,
+  Handbag,
   Goods,
   List,
-  Menu,
+  ArrowRight,
+  SwitchButton,
   QuestionFilled,
-  Refresh,
   Switch,
 } from '@element-plus/icons-vue';
 import { userById, registerRemoteUser, normalizeWishes } from './domain/serverAdapter';
@@ -27,6 +24,8 @@ import UsageGuide from './components/UsageGuide.vue';
 import ItemDialog from './components/ItemDialog.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import * as agentApi from './api/agent';
+import type { AdviceDto } from './api/types';
+import AdvicePanel from './components/AdvicePanel.vue';
 import * as socialApi from './api/social';
 
 const route = useRoute();
@@ -34,9 +33,7 @@ const router = useRouter();
 const auth = useAuthStore();
 const exchange = useExchangeStore();
 const personalHidden = usePersonalHiddenStore();
-const active = computed(() => String(route.meta.label || '物品大厅'));
-const sidebarOpen = ref(false);
-const historyOpen = ref(false);
+const handoverCount = computed(() => exchange.myOrders.filter((order) => order.status === 'handover').length);
 const guideOpen = ref(false);
 const restoring = ref(!!localStorage.getItem(tokenKey));
 const loading = ref(false);
@@ -49,14 +46,17 @@ const selectedCategory = ref('all');
 const categoryScope = ref<'item' | 'wish'>('item');
 const statusFilter = ref('available');
 const sortBy = ref('recent');
-const density = ref('comfortable');
 const itemEditor = ref<any>(null);
 const confirmState = ref<any>(null);
 const meetingEditor = ref<any>(null);
 const profileOpen = ref(false);
 const inboxOpen = ref(false);
 const adviceOpen = ref(false);
-const advice = ref<any>(null);
+const advice = ref<AdviceDto | null>(null);
+const adviceItem = ref<{ rowVersion: number; name: string; value: number; wishes: string[] } | null>(null);
+const applyingAdvice = ref(false);
+const acceptingId = ref('');
+const adviceError = ref('');
 const adviceLoading = ref(false);
 const profileDraft = ref({ nickname: '', bio: '' });
 const inboxLoadingMore = ref(false);
@@ -134,15 +134,16 @@ function niceTime(stamp: string | number) {
     hour12: false,
   });
 }
-function routeTo(path: string) {
-  sidebarOpen.value = false;
-  router.push(path);
-}
 function clearFilters() {
   search.value = '';
   selectedCategory.value = 'all';
   categoryScope.value = 'item';
-  statusFilter.value = 'available';
+}
+function openMyItems() {
+  clearFilters();
+  statusFilter.value = 'mine';
+  void router.push('/market');
+  window.scrollTo(0, 0);
 }
 function openPublish(wishes: string[] = []) {
   itemEditor.value = {
@@ -156,7 +157,6 @@ function openPublish(wishes: string[] = []) {
   };
 }
 function openGuide() {
-  sidebarOpen.value = false;
   guideOpen.value = true;
 }
 function runSearchShortcut(event: KeyboardEvent) {
@@ -173,8 +173,7 @@ function runSearchShortcut(event: KeyboardEvent) {
 }
 function runEscape(event: KeyboardEvent) {
   if (event.key !== 'Escape') return;
-  if (sidebarOpen.value) sidebarOpen.value = false;
-  else if (guideOpen.value) guideOpen.value = false;
+  if (guideOpen.value) guideOpen.value = false;
 }
 function closeEditor() {
   itemEditor.value = null;
@@ -269,35 +268,65 @@ async function changeImage(imageId: string, offset?: number) {
     saving.value = false;
   }
 }
-async function applyAdvice(suggestion: any) {
-  const listing = await exchange.getItem(advice.value.itemId);
-  if (!listing || listing.status !== 'available' || listing.owner !== exchange.actorId) {
-    exchange.tell('物品状态有变化，请刷新后重新获取建议。', 'error');
-    return;
+async function acceptCategory(suggestion: AdviceDto['suggestions'][number]) {
+  const current = advice.value;
+  if (!current || !adviceItem.value || applyingAdvice.value || suggestion.type !== 'ADD_CATEGORY') return;
+  applyingAdvice.value = true;
+  acceptingId.value = suggestion.candidateItemId;
+  adviceError.value = '';
+  try {
+    await exchange.addWishCategory(current.itemId, adviceItem.value.rowVersion, suggestion.categoryId);
+    if (advice.value === current) adviceOpen.value = false;
+  } catch (error: any) {
+    adviceError.value = error.response?.data?.message || (error.isAxiosError
+      ? '未能确认保存结果，请刷新物品后再试。' : error.message);
+  } finally {
+    applyingAdvice.value = false;
+    acceptingId.value = '';
   }
-  const categoryId = pageCategories.value.find((entry: any) => entry.remoteId === suggestion.categoryId)?.id;
-  if (!listing || !categoryId) return exchange.tell('类别或物品已变化，请重新获取建议。', 'error');
-  const wishes =
-    suggestion.type === 'ADD_CATEGORY' ? [...new Set([...listing.wishes, categoryId])] : listing.wishes;
-  itemEditor.value = {
-    ...listing,
-    mode: 'edit',
-    wishes,
-    value: suggestion.type === 'ADJUST_VALUE' ? suggestion.suggestedValueCents : listing.value,
-  };
-  adviceOpen.value = false;
+}
+async function applyAdvice(suggestion: AdviceDto['suggestions'][number]) {
+  const current = advice.value;
+  if (!current || applyingAdvice.value) return;
+  applyingAdvice.value = true;
+  try {
+    const listing = await exchange.getItem(current.itemId);
+    if (!adviceOpen.value || advice.value !== current) return;
+    if (!listing || listing.status !== 'available' || listing.owner !== exchange.actorId) {
+      exchange.tell('物品状态有变化，请刷新后重新获取建议。', 'error');
+      return;
+    }
+    const categoryId = pageCategories.value.find((entry) => entry.remoteId === suggestion.categoryId)?.id;
+    if (!categoryId) return exchange.tell('类别已变化，请重新获取建议。', 'error');
+    itemEditor.value = {
+      ...listing,
+      mode: 'edit',
+      wishes: suggestion.type === 'ADD_CATEGORY'
+        ? normalizeWishes([...listing.wishes, categoryId], pageCategories.value)
+        : listing.wishes,
+      value: suggestion.type === 'ADJUST_VALUE' ? suggestion.suggestedValueCents : listing.value,
+    };
+    adviceOpen.value = false;
+  } finally {
+    applyingAdvice.value = false;
+  }
 }
 async function openAdvice(item: any) {
+  adviceItem.value = { rowVersion: item.rowVersion, name: item.name, value: item.value, wishes: item.wishes };
+  const selectedItem = adviceItem.value;
+  adviceError.value = '';
   adviceOpen.value = true;
   adviceLoading.value = true;
   advice.value = null;
   try {
-    advice.value = await agentApi.recommendations(item.id);
+    const result = await agentApi.recommendations(item.id);
+    if (adviceItem.value === selectedItem) advice.value = result;
   } catch (error: any) {
+    if (!adviceOpen.value || adviceItem.value !== selectedItem) return;
     exchange.tell(error?.response?.data?.message || '无法分析这件物品。', 'error');
     adviceOpen.value = false;
   } finally {
-    adviceLoading.value = false;
+    if (adviceItem.value === selectedItem) adviceLoading.value = false;
   }
 }
 function requestReply(planId: string, decision: string) {
@@ -350,13 +379,14 @@ function logoutAccount(message = '') {
   personalHidden.setAccount('');
   sessionNotice.value = message;
   loadError.value = '';
-  guideOpen.value = sidebarOpen.value = historyOpen.value = false;
+  guideOpen.value = hiddenRecordsOpen.value = false;
   inboxOpen.value = profileOpen.value = adviceOpen.value = false;
+  adviceItem.value = null;
   itemEditor.value = meetingEditor.value = confirmState.value = advice.value = null;
   profileDraft.value = { nickname: '', bio: '' };
   clearFilters();
+  statusFilter.value = 'available';
   sortBy.value = 'recent';
-  density.value = 'comfortable';
   void router.replace('/market');
 }
 
@@ -411,8 +441,8 @@ watch(
 );
 watch(
   () => route.path,
-  () => {
-    sidebarOpen.value = false;
+  (path) => {
+    if (path !== '/market' && statusFilter.value === 'mine') statusFilter.value = 'available';
     if (ready.value) void refreshVisibleData();
   },
 );
@@ -478,99 +508,16 @@ onUnmounted(() => {
     </div>
   </main>
   <AccountEntry v-else-if="!auth.signedIn" :notice="sessionNotice" />
-  <div v-else class="app-shell" :class="{ 'drawer-is-open': sidebarOpen }">
-    <aside class="sidebar">
-      <button type="button" class="brand" aria-label="返回物品大厅" @click="routeTo('/market')">
-        <span class="brand-mark"
-          ><span class="el-icon" style="font-size: 21px"><Refresh /></span></span
-        ><span class="brand-type"><strong>易物圈</strong><span>CAMPUS EXCHANGE</span></span>
-      </button>
-      <button type="button" class="campus-pill" @click="openProfile">
-        <span :class="['avatar', 'avatar-' + user(exchange.actorId).color]">{{
-          user(exchange.actorId).glyph
-        }}</span>
-        <span class="actor-label">{{ user(exchange.actorId).name }}</span>
-        <el-icon><ArrowRight /></el-icon>
-      </button>
-      <div class="nav-caption">校园交换</div>
-      <nav class="main-nav" aria-label="主导航">
-        <router-link to="/market" class="nav-link" active-class="nav-link-active"
-          ><span class="nav-icon"
-            ><span class="el-icon" style="font-size: 18px"><Goods /></span></span
-          ><span>物品大厅</span></router-link
-        >
-        <router-link to="/plans" class="nav-link" active-class="nav-link-active"
-          ><span class="nav-icon"
-            ><span class="el-icon" style="font-size: 18px"><Switch /></span></span
-          ><span>我的方案</span
-          ><span v-if="exchange.unreadPlans" class="nav-count">{{ exchange.unreadPlans }}</span></router-link
-        >
-        <router-link to="/orders" class="nav-link" active-class="nav-link-active"
-          ><span class="nav-icon"
-            ><span class="el-icon" style="font-size: 18px"><Box /></span></span
-          ><span>交换订单</span
-          ><span v-if="exchange.myOrders.some((order: any) => order.status === 'handover')" class="nav-ping"
-        /></router-link>
-        <router-link to="/decisions" class="nav-link" active-class="nav-link-active"
-          ><span class="nav-icon"
-            ><span class="el-icon" style="font-size: 18px"><List /></span></span
-          ><span>决策记录</span></router-link
-        >
-      </nav>
-      <div class="nav-separator" />
-      <button type="button" class="nav-link utility-link hidden-records-link" @click="hiddenRecordsOpen = true">
-        <el-icon><Delete /></el-icon><span>已隐藏记录</span
-        ><span v-if="personalHidden.hiddenCount" class="nav-count">{{ personalHidden.hiddenCount }}</span>
-      </button>
-      <button
-        type="button"
-        class="nav-link utility-link"
-        :class="{ 'utility-active': historyOpen }"
-        @click="historyOpen = !historyOpen"
-      >
-        <span class="nav-icon"
-          ><span class="el-icon" style="font-size: 17px"><Clock /></span></span
-        ><span>最近活动</span><span class="el-icon nav-trailing" style="font-size: 14px"><ArrowDown /></span>
-      </button>
-      <div v-if="historyOpen" class="sidebar-history">
-        <button
-          v-for="log in exchange.myLogs.slice(0, 4)"
-          :key="log.id"
-          type="button"
-          class="sidebar-history-row"
-          @click="routeTo('/decisions')"
-        >
-          <span class="history-pulse" /><span class="history-copy"
-            >{{ log.result }}<span>{{ niceTime(log.at) }}</span></span
-          >
-        </button>
-        <div v-if="!exchange.myLogs.length" class="sidebar-history-empty">
-          你的发布、回复和交接活动会显示在这里。
-        </div>
-      </div>
-      <div class="sidebar-bottom">
-        <button type="button" class="sidebar-guide" aria-haspopup="dialog" @click="openGuide">
-          <span class="el-icon"><QuestionFilled /></span><span>使用指引</span
-          ><span class="el-icon nav-trailing"><ArrowUp /></span>
-        </button>
-      </div>
-    </aside>
-    <button
-      v-if="sidebarOpen"
-      class="drawer-scrim"
-      type="button"
-      aria-label="关闭导航"
-      @click="sidebarOpen = false"
-    />
-
+  <div v-else class="app-shell">
     <main class="main-area">
       <header class="topbar">
-        <button type="button" class="mobile-menu" aria-label="打开导航" @click="sidebarOpen = !sidebarOpen">
-          <el-icon><Menu /></el-icon>
-        </button>
-        <div class="breadcrumb">
-          <el-icon><Compass /></el-icon>易物圈 <span>›</span><span class="breadcrumb-current">{{ active }}</span>
-        </div>
+        <router-link class="brand" to="/market" @click="statusFilter = 'available'" aria-label="易物圈，返回物品大厅">
+          <strong class="brand-name">易物圈</strong>
+          <span>CAMPUS EXCHANGE</span>
+        </router-link>
+        <router-link class="market-link" to="/market" @click="statusFilter = 'available'">
+          <el-icon><Goods /></el-icon>物品大厅
+        </router-link>
         <div class="topbar-right">
           <button
             type="button"
@@ -578,24 +525,54 @@ onUnmounted(() => {
             aria-label="打开通知收件箱"
             @click="openInbox"
           >
-            <el-icon><Bell /></el-icon><span v-if="exchange.remoteInbox.unreadCount" class="notification-dot" />
+            <el-icon><Bell /></el-icon><span v-if="exchange.remoteInbox.unreadCount" class="inbox-count">{{ exchange.remoteInbox.unreadCount }}</span>
           </button>
           <button type="button" class="icon-button topbar-help" aria-label="使用指引" @click="openGuide">
             <el-icon><QuestionFilled /></el-icon><span>使用指引</span>
           </button>
           <span class="topbar-divider" />
-          <button
-            type="button"
-            class="actor-select-wrap profile-trigger"
-            aria-label="编辑个人资料"
-            @click="openProfile"
-          >
-            <span :class="['avatar', 'avatar-' + user(exchange.actorId).color, 'avatar-small']">{{
-              user(exchange.actorId).glyph
-            }}</span>
-            <span class="actor-label">{{ user(exchange.actorId).name }}</span>
-          </button>
-          <el-button text @click="logoutAccount()">退出</el-button>
+          <el-dropdown trigger="click" placement="bottom-end" popper-class="account-menu"
+            max-height="min(440px, calc(100dvh - 96px))">
+            <button type="button" class="profile-trigger" aria-label="我的">
+              <span :class="['avatar', 'avatar-' + user(exchange.actorId).color]">
+                {{ user(exchange.actorId).glyph }}
+              </span>
+              我的
+              <span v-if="exchange.unreadPlans || handoverCount" class="nav-count">
+                {{ exchange.unreadPlans + handoverCount }}
+              </span>
+              <el-icon><ArrowDown /></el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item class="account-profile" @click="openProfile">
+                  <span :class="['avatar', 'avatar-' + user(exchange.actorId).color]">
+                    {{ user(exchange.actorId).glyph }}
+                  </span>
+                  <span class="account-identity">
+                    <strong class="actor-label">{{ user(exchange.actorId).name }}</strong>
+                    <span>查看个人资料</span>
+                  </span>
+                  <el-icon><ArrowRight /></el-icon>
+                </el-dropdown-item>
+                <el-dropdown-item divided :icon="Handbag" @click="openMyItems"
+                  :class="{ current: route.path === '/market' && statusFilter === 'mine' }">
+                  我的闲置
+                </el-dropdown-item>
+                <el-dropdown-item :icon="Switch" :class="{ current: route.path === '/plans' }"
+                  @click="router.push('/plans')">
+                  我的方案<span v-if="exchange.unreadPlans" class="nav-count">{{ exchange.unreadPlans }}</span>
+                </el-dropdown-item>
+                <el-dropdown-item :icon="Box" :class="{ current: route.path === '/orders' }"
+                  @click="router.push('/orders')">
+                  交换订单<span v-if="handoverCount" class="nav-count">{{ handoverCount }}</span>
+                </el-dropdown-item>
+                <el-dropdown-item :icon="List" :class="{ current: route.path === '/decisions' }"
+                  @click="router.push('/decisions')">交换记录</el-dropdown-item>
+                <el-dropdown-item divided :icon="SwitchButton" class="logout" @click="logoutAccount()">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </header>
       <router-view v-slot="{ Component }"
@@ -614,11 +591,9 @@ onUnmounted(() => {
           :orders="visibleOrders"
           :hidden-order-ids="personalHidden.records.orders"
           :logs="visibleLogs"
-          :hidden-log-ids="personalHidden.records.logs"
+          :hidden-record-count="personalHidden.hiddenCount"
+          @open-hidden="hiddenRecordsOpen = true"
           :categories="pageCategories"
-          :unread-count="exchange.remoteInbox.unreadCount"
-          :unread-plans="exchange.unreadPlans"
-          @inbox="openInbox"
           :money="money"
           :item-age="itemAge"
           :nice-time="niceTime"
@@ -629,7 +604,6 @@ onUnmounted(() => {
           :category-scope="categoryScope"
           :status-filter="statusFilter"
           :sort-by="sortBy"
-          :density="density"
           :remote-items-total="exchange.remoteItemsTotal"
           :remote-mine-total="exchange.remoteMineTotal"
           :can-load-more-remote-items="exchange.canLoadMoreRemoteItems"
@@ -642,7 +616,6 @@ onUnmounted(() => {
           @update:category-scope="categoryScope = $event"
           @update:status-filter="statusFilter = $event"
           @update:sort-by="sortBy = $event"
-          @update:density="density = $event"
           @clear-filters="clearFilters"
           @publish="openPublish"
           @open-item="openItem"
@@ -671,9 +644,6 @@ onUnmounted(() => {
           @restore-record="restoreHiddenRecord"
           @restore-all="restoreAllHiddenRecords"
       /></router-view>
-      <footer class="page-footer">
-        <span>易物圈 <span>·</span> 把心意放进交换里</span><span>校园好物 · 同学互换 · 珍惜每份闲置</span>
-      </footer>
     </main>
 
     <el-dialog
@@ -695,7 +665,7 @@ onUnmounted(() => {
         @plans="
           () => {
             guideOpen = false;
-            routeTo('/plans');
+            router.push('/plans');
           }
         "
       />
@@ -803,44 +773,25 @@ onUnmounted(() => {
     >
     <el-dialog
       v-model="adviceOpen"
-      title="这件物品的匹配建议"
+      title="匹配建议"
+      class="advice-dialog"
+      :show-close="!acceptingId"
+      :close-on-click-modal="!acceptingId"
+      :close-on-press-escape="!acceptingId"
+      align-center
       append-to-body
-      width="min(560px, calc(100vw - 32px))"
-      ><div v-if="adviceLoading" class="advice-empty">正在分析当前可见的交换条件…</div>
-      <template v-else-if="advice"
-        ><p class="advice-reason">{{ advice.reason }}</p>
-        <div class="advice-counts">
-          <span>同物主 {{ advice.filters.sameOwner }}</span
-          ><span>心愿不符 {{ advice.filters.wrongCategory }}</span
-          ><span>价差超限 {{ advice.filters.overBudget }}</span
-          ><span>符合条件 {{ advice.filters.eligible }}</span>
-        </div>
-        <article
-          v-for="(suggestion, index) in advice.suggestions"
-          :key="suggestion.candidateItemId"
-          class="advice-suggestion"
-        >
-          <span>{{ Number(index) + 1 }}</span>
-          <div>
-            <strong
-              >{{ suggestion.type === 'ADD_CATEGORY' ? '考虑增加心愿类别' : '按实际价值评估是否调整估值' }} ·
-              {{ suggestion.memberCount }} 人交换</strong
-            >
-            <p>{{ suggestion.message }}</p>
-            <el-button size="small" @click="applyAdvice(suggestion)">{{
-              suggestion.type === 'ADD_CATEGORY' ? '查看心愿修改' : '查看估值修改'
-            }}</el-button>
-          </div>
-        </article>
-        <div v-if="!advice.suggestions.length" class="advice-empty">
-          目前没有可行的单项调整建议。系统会继续按当前条件匹配。
-        </div>
-        <p class="advice-note">建议仅供参考，不会自动修改物品资料或心愿。</p></template
-      ></el-dialog
+      destroy-on-close
+      width="min(580px, calc(100vw - 28px))"
     >
+      <div v-if="adviceLoading" role="status">正在查找可交换的物品…</div>
+      <AdvicePanel v-else-if="advice && adviceItem" :item="adviceItem" :advice="advice"
+        :categories="pageCategories" :money="money" :busy="applyingAdvice" :accepting-id="acceptingId"
+        @preview="applyAdvice" @accept="acceptCategory" />
+      <p v-if="adviceError" role="alert" class="advice-error">{{ adviceError }}</p>
+    </el-dialog>
     <el-dialog
       v-model="hiddenRecordsOpen"
-      title="已从我的列表移除"
+      title="已隐藏记录"
       append-to-body
       width="min(480px, calc(100vw - 32px))"
     >
@@ -854,6 +805,8 @@ onUnmounted(() => {
         <el-button size="small" @click="restoreHiddenRecord(record.kind, record.id)">恢复</el-button>
       </div>
       <template #footer>
+        <el-button v-if="personalHidden.records.logs.length && personalHidden.records.logs.length < hiddenRecordRows.length"
+          @click="restoreAllHiddenRecords('logs')">仅恢复决策记录</el-button>
         <el-button v-if="hiddenRecordRows.length" @click="personalHidden.restoreAll()">恢复全部</el-button>
         <el-button type="primary" @click="hiddenRecordsOpen = false">关闭</el-button>
       </template>

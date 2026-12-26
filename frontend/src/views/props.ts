@@ -12,10 +12,8 @@ export const exchangeViewProps = {
   orders: { type: Array as PropType<any[]>, default: () => [] },
   hiddenOrderIds: { type: Array as PropType<string[]>, default: () => [] },
   logs: { type: Array as PropType<any[]>, default: () => [] },
-  hiddenLogIds: { type: Array as PropType<string[]>, default: () => [] },
+  hiddenRecordCount: { type: Number, default: 0 },
   categories: { type: Array as PropType<any[]>, required: true, default: () => [] },
-  unreadCount: { type: Number, default: 0 },
-  unreadPlans: { type: Number, default: 0 },
   historyTotal: { type: Number, default: 0 },
   historyLoading: { type: Boolean, default: false },
   canLoadMoreRemoteItems: { type: Boolean, default: false },
@@ -51,5 +49,4 @@ export const exchangeViewProps = {
   categoryScope: { type: String, default: 'item' },
   statusFilter: { type: String, default: 'available' },
   sortBy: { type: String, default: 'recent' },
-  density: { type: String, default: 'comfortable' },
 };
