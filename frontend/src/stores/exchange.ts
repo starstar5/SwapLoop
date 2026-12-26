@@ -380,6 +380,26 @@ export const useExchangeStore = defineStore('exchange', {
         return null;
       }
     },
+    async addWishCategory(itemId: string, rowVersion: number, categoryId: string) {
+      const category = this.remoteCategories.find(c => c.remoteId === categoryId);
+      if (!category) throw new Error('类别已变化，请重新获取建议。');
+      const item = await itemApi.detail(itemId);
+      if (item.ownerId !== this.actorId || item.status !== 'AVAILABLE' || item.rowVersion !== rowVersion) {
+        await this.loadRemote().catch(() => undefined);
+        throw new Error('物品已变化，请关闭弹窗后重新获取建议。');
+      }
+      const parentId = this.remoteCategories.find(c => c.id === category.parentId)?.remoteId;
+      if (item.wishCategoryIds.includes(categoryId) || (parentId && item.wishCategoryIds.includes(parentId))) {
+        throw new Error('已有心愿包含这个类别，无需重复添加。');
+      }
+      try {
+        await itemApi.update(itemId, rowVersion, { wishCategoryIds: [...item.wishCategoryIds, categoryId] });
+      } catch (error: any) {
+        if (error.response?.status === 409) await this.loadRemote().catch(() => undefined);
+        throw error;
+      }
+      await this.afterSave('已将「' + category.label + '」加入心愿，系统会重新匹配。');
+    },
     async publish(draft: any, itemId?: string) {
       try {
         const request = publishRequest(draft, this.remoteCategories);

@@ -297,7 +297,7 @@ function submit() {
 
 <style scoped lang="scss">
 .listing-dialog {
-  color: #334637;
+  color: var(--ink);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -323,7 +323,7 @@ small,
 .item-view-owner small {
   font-size: 12px;
   line-height: 1.6;
-  color: #687365;
+  color: var(--muted);
 }
 .image-manager-row,
 .image-manager-row button,
@@ -352,7 +352,7 @@ small,
   white-space: pre-wrap;
 }
 .item-view-meta strong {
-  color: #386749;
+  color: var(--primary);
   font-size: 17px;
 }
 .dialog-footer {

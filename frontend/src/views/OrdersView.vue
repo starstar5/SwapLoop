@@ -53,8 +53,7 @@ function formattedTime(value: string) {
   <section class="content-page orders-page">
     <div class="page-heading">
       <div>
-        <div class="section-kicker"><span class="kicker-dot" />YOUR EXCHANGE ORDERS</div>
-        <h1>说好了，就当面换好。</h1>
+        <h1 class="page-title">{{ $route.meta.label }}</h1>
         <p>约好校内见面时间，核对物品后再确认收货。</p>
       </div>
       <el-button @click="$router.push('/plans')"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Refresh, User, Lock, ArrowRight } from '@element-plus/icons-vue';
+import { User, Lock, ArrowRight } from '@element-plus/icons-vue';
 import { register } from '@/api/auth';
 import { useAuthStore } from '@/stores/auth';
 
@@ -61,20 +61,17 @@ async function submit() {
 <template>
   <main class="entry">
     <div class="entry-scene">
-      <div class="entry-brand">
-        <span class="brand-mark"
-          ><el-icon><Refresh /></el-icon></span
-        >易物圈
-      </div>
+      <div class="entry-brand brand-name">易物圈</div>
       <div class="entry-caption">
-        <h1>闲物有归处，<br />交换有回响。</h1>
-        <p>和同学交换闲置，找到你需要的好物。</p>
+        <h1>让闲置在校园里流转</h1>
+        <p>发布你的闲置，换回心仪的好物。</p>
       </div>
+      <img src="/images/exchange-campus.svg" alt="" />
     </div>
     <section class="entry-panel">
       <form @submit.prevent="submit">
-        <h2>{{ creating ? '创建账号' : '登录易物圈' }}</h2>
-        <p>{{ creating ? '设置账号和昵称，加入校园交换。' : '登录后，查看校园好物和你的交换进度。' }}</p>
+        <h2>{{ creating ? '创建账号' : '欢迎回来' }}</h2>
+        <p>{{ creating ? '设置账号和昵称，加入校园交换。' : '登录易物圈，查看你的校园交换进度。' }}</p>
         <label
           >账号
           <el-input
@@ -92,6 +89,7 @@ async function submit() {
             v-model="nickname"
             required
             maxlength="32"
+            :prefix-icon="User"
             autocomplete="nickname"
             placeholder="同学们如何称呼你"
           />
@@ -126,89 +124,93 @@ async function submit() {
 <style scoped lang="scss">
 .entry {
   display: grid;
-  grid-template-columns: 52% 1fr;
+  grid-template-columns: 51% 1fr;
   min-height: 100dvh;
-  background: #fff;
+  padding: clamp(16px, 2vw, 36px);
+  background: white;
+  color: var(--ink);
 }
 .entry-scene {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: clamp(36px, 5vw, 88px);
-  background:
-    linear-gradient(180deg, #142e2580, transparent 38%, #10291dd9),
-    url('/images/campus.jpg') 47% center/cover;
-  color: white;
+  background: #edf3f7;
+  border-radius: 8px;
+  overflow: hidden;
 }
 .entry-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 24px;
-  font-weight: 700;
+  margin: clamp(26px, 3vw, 60px);
 }
-.entry-brand .brand-mark {
-  background: #f6fbeb;
-  color: #345b43;
+.entry-caption {
+  text-align: center;
+  margin: auto 0;
+  padding: 20px 0 10px;
 }
 .entry-caption h1 {
+  font-size: clamp(28px, 3vw, 54px);
+  font-weight: 700;
+  letter-spacing: 0.025em;
   margin: 0;
-  font-size: clamp(40px, 4.6vw, 76px);
-  line-height: 1.24;
-  letter-spacing: -0.04em;
 }
 .entry-caption p {
-  font-size: 16px;
-  margin: 22px 0 0;
-  line-height: 1.7;
+  margin: 16px 0 0;
+  color: var(--primary);
+  letter-spacing: 0.04em;
+  font-size: clamp(15px, 1.25vw, 21px);
+}
+.entry-scene img {
+  display: block;
+  width: 100%;
+  margin-top: auto;
 }
 .entry-panel {
   display: grid;
   place-items: center;
-  padding: 42px clamp(26px, 5vw, 84px);
+  padding: 40px 6vw;
 }
 form {
-  width: min(100%, 380px);
+  width: min(100%, 388px);
 }
 h2 {
   margin: 0;
-  font-size: 30px;
-  color: #213f30;
+  font-size: 32px;
+  letter-spacing: 0.02em;
+  color: var(--ink);
 }
 form p {
   font-size: 14px;
   margin: 10px 0 34px;
-  color: #69746c;
+  color: var(--muted);
   line-height: 1.65;
 }
 label {
   display: grid;
   gap: 9px;
   margin: 20px 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 550;
 }
 :deep(.el-input__wrapper) {
-  min-height: 48px;
+  min-height: 50px;
   padding-inline: 15px;
-  border-radius: 9px;
-  background: #fcfdfb;
+  border-radius: 5px;
+  background: #fff;
 }
 :deep(.el-input__inner) {
   font-size: 15px;
 }
 .entry-panel .el-button {
   width: 100%;
-  height: 48px;
+  height: 50px;
   margin-top: 8px;
-  border-radius: 9px;
-  background: #386749;
-  border-color: #386749;
+  border-radius: 5px;
+  background: var(--primary);
+  border-color: var(--primary);
   font-size: 16px;
   font-weight: 600;
+  letter-spacing: 0.06em;
 }
 .entry-panel .el-button:hover {
-  background: #2c533b;
+  background: var(--ink);
 }
 .el-button .el-icon {
   margin-left: 8px;
@@ -221,10 +223,10 @@ label {
   text-align: center;
   font-size: 14px;
   margin-top: 23px;
-  color: #69746c;
+  color: var(--muted);
 }
 .entry-switch button {
-  color: #326442;
+  color: var(--primary);
   border: none;
   background: none;
   padding: 6px;
@@ -238,21 +240,32 @@ label {
   .entry {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
+    padding: 12px;
   }
   .entry-scene {
-    min-height: clamp(125px, 25dvh, 230px);
-    background-position: center 52%;
-    padding: 24px;
+    position: relative;
+    border-radius: 6px;
+    min-height: clamp(112px, 21dvh, 180px);
+    justify-content: center;
+  }
+  .entry-brand {
+    font-size: 20px;
+    margin: 20px;
   }
   .entry-caption {
     display: none;
   }
+  .entry-scene img {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: min(56%, 300px);
+    mask-image: linear-gradient(to right, transparent, black 24%);
+  }
   .entry-panel {
     align-items: start;
-    padding: 36px 24px;
+    padding: 36px 16px;
   }
-  h2 {
-    font-size: 26px;
-  }
+  h2 { font-size: 26px; }
 }
 </style>
